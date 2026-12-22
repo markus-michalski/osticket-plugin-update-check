@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Nothing yet
+
+### Changed
+- Nothing yet
+
+### Deprecated
+- Nothing yet
+
+### Removed
+- Nothing yet
+
+### Fixed
+- Nothing yet
+
+### Security
+- Nothing yet
+
+## [1.0.1] - 2026-12-22
+
 ### Changed
 - Update data is collected at the end of the request, for logged-in administrators
 - The API cache uses a private directory per installation
@@ -23,7 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.0] - 2026-02-09
 
 ### Added
-
 - Initial release of Plugin Update Checker
 - GitHub Releases API integration with cURL
 - File-based caching with configurable TTL (default: 6 hours)
@@ -38,11 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHPUnit test suite (32 tests)
 
 ### Security
-
 - URL protocol validation prevents javascript: and data: URI injection
 - JSON encoding with `JSON_HEX_TAG` prevents script injection
 - SSL certificate verification enforced on all API calls
 - No database modifications
 
-[Unreleased]: https://github.com/markus-michalski/osticket-plugin-update-check/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/osticket-plugin-update-check/compare/v1.0.1...HEAD
 [0.1.0]: https://github.com/markus-michalski/osticket-plugin-update-check/releases/tag/v0.1.0
+[1.0.1]: https://github.com/markus-michalski/osticket-plugin-update-check/releases/tag/v1.0.1

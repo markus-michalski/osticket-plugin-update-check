@@ -7,14 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Nothing yet
-
 ### Changed
-- Nothing yet
-
-### Fixed
-- Nothing yet
+- Update data is collected at the end of the request, for logged-in administrators
+- The API cache uses a private directory per installation
+- The GitHub token is stored encrypted. After updating, revoke the old token and enter a new one. The old value stays in the database until replaced. An empty field keeps the stored token
 
 ## [1.0.0] - 2026-02-09
 

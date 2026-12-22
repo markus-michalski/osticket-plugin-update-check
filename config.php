@@ -29,10 +29,9 @@ class UpdateCheckConfig extends PluginConfig
                 'maxlength' => 4,
             ]),
 
-            'github_token' => new TextboxField([
+            'github_token' => new PasswordField([
                 'label'   => __('GitHub Token (optional)'),
-                'default' => '',
-                'hint'    => __('Personal Access Token for higher API rate limits (60/h without, 5000/h with token)'),
+                'hint'    => __('Token without any scopes, for higher API rate limits (60/h without, 5000/h with token)'),
                 'size'    => 50,
                 'maxlength' => 255,
             ]),

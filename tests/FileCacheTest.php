@@ -97,4 +97,44 @@ class FileCacheTest extends TestCase
 
         $this->assertNull($this->cache->get('corrupt_key'));
     }
+
+    public function testCreatesPrivateDirectory(): void
+    {
+        $this->cache->set('key', 'value', 3600);
+        $this->assertSame(0700, fileperms($this->cacheDir) & 0777);
+    }
+
+    public function testIgnoresDirectoryAccessibleToOthers(): void
+    {
+        $this->cache->set('key', 'value', 3600);
+        chmod($this->cacheDir, 0777);
+
+        $this->assertNull($this->cache->get('key'));
+        $this->cache->set('other', 'value', 3600);
+        $this->assertFileDoesNotExist($this->cacheDir . '/other.json');
+    }
+
+    public function testIgnoresSymlinkedDirectory(): void
+    {
+        $this->cache->set('key', 'value', 3600);
+        $link = $this->cacheDir . '-link';
+        symlink($this->cacheDir, $link);
+        $result = (new FileCache($link))->get('key');
+        unlink($link);
+
+        $this->assertNull($result);
+    }
+
+    public function testReplacesSymlinkedEntryInsteadOfFollowingIt(): void
+    {
+        $this->cache->set('seed', 'value', 3600);
+        $target = $this->cacheDir . '/target';
+        file_put_contents($target, 'untouched');
+        symlink($target, $this->cacheDir . '/key.json');
+
+        $this->cache->set('key', 'value', 3600);
+
+        $this->assertSame('untouched', file_get_contents($target));
+        $this->assertSame('value', $this->cache->get('key'));
+    }
 }

@@ -28,7 +28,7 @@ class FileCache
     {
         $file = $this->getFilePath($key);
 
-        if (!file_exists($file)) {
+        if (!$this->isPrivateDirectory() || !is_file($file)) {
             return null;
         }
 
@@ -38,7 +38,7 @@ class FileCache
         }
 
         $entry = json_decode($content, true);
-        if (!is_array($entry) || !isset($entry['expires_at'], $entry['data'])) {
+        if (!is_array($entry) || !is_int($entry['expires_at'] ?? null) || !isset($entry['data'])) {
             @unlink($file);
             return null;
         }
@@ -66,8 +66,16 @@ class FileCache
             'data' => $value,
         ];
 
-        $file = $this->getFilePath($key);
-        @file_put_contents($file, json_encode($entry, JSON_THROW_ON_ERROR), LOCK_EX);
+        // Write and rename, so an existing entry is replaced and never written through
+        $temp = tempnam($this->cacheDir, 'tmp');
+        if ($temp === false) {
+            return;
+        }
+
+        $json = json_encode($entry);
+        if ($json === false || @file_put_contents($temp, $json) === false || !@rename($temp, $this->getFilePath($key))) {
+            @unlink($temp);
+        }
     }
 
     /**
@@ -98,10 +106,36 @@ class FileCache
 
     private function ensureDirectory(): bool
     {
-        if (is_dir($this->cacheDir)) {
-            return is_writable($this->cacheDir);
+        if (!is_dir($this->cacheDir)) {
+            @mkdir($this->cacheDir, 0700, true);
         }
 
-        return @mkdir($this->cacheDir, 0755, true);
+        if ($this->isPrivateDirectory()) {
+            return true;
+        }
+
+        error_log('[UpdateCheck] Cache disabled, directory is not private: ' . $this->cacheDir);
+        return false;
+    }
+
+    /** The system temp directory is shared, so only use a directory nobody else can access. */
+    private function isPrivateDirectory(): bool
+    {
+        clearstatcache();
+
+        if (is_link($this->cacheDir) || !is_dir($this->cacheDir) || !is_writable($this->cacheDir)) {
+            return false;
+        }
+
+        // Windows has no POSIX permission bits
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return true;
+        }
+
+        if ((fileperms($this->cacheDir) & 0077) !== 0) {
+            return false;
+        }
+
+        return !function_exists('posix_geteuid') || fileowner($this->cacheDir) === posix_geteuid();
     }
 }

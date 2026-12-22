@@ -44,8 +44,11 @@ class GitHubReleaseChecker
 
         // Check cache
         $cached = $this->cache->get($cacheKey);
-        if ($cached !== null) {
-            return $cached === 'none' ? null : $cached;
+        if ($cached === 'none') {
+            return null;
+        }
+        if (is_array($cached) && is_string($cached['tag_name'] ?? null) && is_string($cached['html_url'] ?? null)) {
+            return ['tag_name' => $cached['tag_name'], 'html_url' => $cached['html_url']];
         }
 
         // Fetch from GitHub API
@@ -58,8 +61,8 @@ class GitHubReleaseChecker
         }
 
         $result = [
-            'tag_name' => $response['tag_name'] ?? '',
-            'html_url' => $response['html_url'] ?? '',
+            'tag_name' => is_string($response['tag_name'] ?? null) ? $response['tag_name'] : '',
+            'html_url' => is_string($response['html_url'] ?? null) ? $response['html_url'] : '',
         ];
 
         if (empty($result['tag_name'])) {

@@ -29,6 +29,7 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
 use Mmd\UpdateCheck\AssetInjector;
 use Mmd\UpdateCheck\FileCache;
 use Mmd\UpdateCheck\GitHubReleaseChecker;
+use Mmd\UpdateCheck\PluginListInjection;
 use Mmd\UpdateCheck\PluginUpdateCollector;
 
 class UpdateCheckPlugin extends Plugin
@@ -85,27 +86,25 @@ class UpdateCheckPlugin extends Plugin
 
         // Build services
         $cache = new FileCache(
-            sys_get_temp_dir() . '/osticket-update-check'
+            sys_get_temp_dir() . '/osticket-update-check-' . substr(hash('sha256', __DIR__), 0, 16)
         );
         $checker = new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken);
         $collector = new PluginUpdateCollector($checker);
 
-        // Collect update data
-        $updateData = $collector->collectUpdates();
-        if (empty($updateData)) {
-            return;
-        }
+        $injection = new PluginListInjection(
+            new AssetInjector(__DIR__),
+            fn (): bool => $this->isAdminRequest(),
+            fn (): array => $collector->collectUpdates()
+        );
+        ob_start([$injection, 'filter']);
+        register_shutdown_function([$injection, 'collect']);
+    }
 
-        // Inject assets via output buffer (with crash protection)
-        $injector = new AssetInjector(__DIR__);
-        ob_start(function (string $buffer) use ($injector, $updateData): string {
-            try {
-                return $injector->inject($buffer, $updateData);
-            } catch (\Throwable $e) {
-                error_log('[UpdateCheck] Asset injection failed: ' . $e->getMessage());
-                return $buffer;
-            }
-        });
+    private function isAdminRequest(): bool
+    {
+        global $thisstaff;
+
+        return $thisstaff && $thisstaff->getId() && $thisstaff->isValid() && $thisstaff->isAdmin();
     }
 
     private function isPluginsPage(): bool

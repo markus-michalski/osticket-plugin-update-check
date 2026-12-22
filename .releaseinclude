@@ -11,6 +11,7 @@ src/
 src/AssetInjector.php
 src/FileCache.php
 src/GitHubReleaseChecker.php
+src/PluginListInjection.php
 src/PluginUpdateCollector.php
 
 # Assets

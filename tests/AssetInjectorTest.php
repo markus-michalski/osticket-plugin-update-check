@@ -80,4 +80,9 @@ class AssetInjectorTest extends TestCase
         // JSON_HEX_TAG should encode < and > as unicode escapes
         $this->assertStringNotContainsString('<script>alert', $result);
     }
+
+    public function testInjectLeavesDocumentWithoutBodyUntouched(): void
+    {
+        $this->assertSame('<html></html>', $this->injector->inject('<html></html>', []));
+    }
 }

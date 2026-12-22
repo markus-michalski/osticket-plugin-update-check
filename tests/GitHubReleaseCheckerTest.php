@@ -138,4 +138,22 @@ class GitHubReleaseCheckerTest extends TestCase
         // version_compare treats 1.0.0-beta < 1.0.0
         $this->assertTrue($this->checker->hasUpdate('1.0.0-beta', '1.0.0'));
     }
+
+    public function testIgnoresCachedEntryWithUnexpectedShape(): void
+    {
+        $dir = sys_get_temp_dir() . '/osticket-update-check-test-' . uniqid();
+        $cache = new FileCache($dir);
+        $cache->set('github_release_user_repo', 'garbage', 3600);
+
+        // Unreachable proxy keeps the refetch offline
+        putenv('https_proxy=http://127.0.0.1:1');
+        $log = ini_set('error_log', '/dev/null');
+        $result = (new GitHubReleaseChecker($cache))->getLatestRelease('https://github.com/user/repo');
+        ini_set('error_log', (string) $log);
+        putenv('https_proxy');
+
+        $cache->clear();
+        rmdir($dir);
+        $this->assertNull($result);
+    }
 }

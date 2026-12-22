@@ -28,8 +28,8 @@ class AssetInjector
      */
     public function inject(string $buffer, array $updateData): string
     {
-        // Prevent double injection
-        if (strpos($buffer, 'data-plugin="update-check"') !== false) {
+        // Only complete documents, and only once
+        if (stripos($buffer, '</body>') === false || strpos($buffer, 'data-plugin="update-check"') !== false) {
             return $buffer;
         }
 
@@ -42,14 +42,7 @@ class AssetInjector
         }
 
         // Inject JS before </body>
-        if (stripos($buffer, '</body>') !== false) {
-            $buffer = str_ireplace('</body>', $js . '</body>', $buffer);
-        } else {
-            // Fallback: append at end
-            $buffer .= $js;
-        }
-
-        return $buffer;
+        return str_ireplace('</body>', $js . '</body>', $buffer);
     }
 
     private function buildCss(): string
@@ -63,6 +56,7 @@ class AssetInjector
         return '<style data-plugin="update-check">' . $css . '</style>' . "\n";
     }
 
+    /** @param array<int, array{current: string, latest: string, url: string}> $updateData */
     private function buildJs(array $updateData): string
     {
         // JSON config with XSS protection

@@ -44,7 +44,7 @@
         "test": "phpunit",
         "test:unit": "phpunit --testsuite=Unit",
         "test:coverage": "phpunit --coverage-html=coverage",
-        "analyse": "phpstan analyse src --level=8"
+        "analyse": "phpstan analyse"
     },
     "config": {
         "sort-packages": true,

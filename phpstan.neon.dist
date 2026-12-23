@@ -1,0 +1,8 @@
+parameters:
+    level: 8
+    paths:
+        - src
+    # osTicket core is not a dependency; these files declare the symbols the plugin uses
+    scanFiles:
+        - tests/Stubs/OsTicketStubs.php
+        - tests/Stubs/OsTicketConstants.php

@@ -43,6 +43,9 @@ jobs:
       - name: Run PHPUnit Tests
         run: vendor/bin/phpunit --testdox --no-coverage
 
+      - name: Run PHPStan
+        run: vendor/bin/phpstan analyse --no-progress
+
   package-validation:
     name: Package Validation
     runs-on: ubuntu-latest

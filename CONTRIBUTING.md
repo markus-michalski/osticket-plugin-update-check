@@ -19,7 +19,7 @@ composer install
 
 - **Language:** PHP 8.2+
 - **Standard:** PSR-12
-- **Static Analysis:** PHPStan (`./vendor/bin/phpstan`)
+- **Static Analysis:** PHPStan level 8 (`composer analyse`)
 - **Comments:** English
 - **Testing:** PHPUnit 11 with PHP 8 attributes (`#[Test]`, `#[CoversClass]`)
 
@@ -44,7 +44,7 @@ The plugin reads `plugin.php` metadata from all installed plugins, checks for a 
 ./vendor/bin/phpunit
 
 # Static analysis
-./vendor/bin/phpstan analyse
+composer analyse
 ```
 
 ## CI

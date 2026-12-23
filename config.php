@@ -31,6 +31,8 @@ class UpdateCheckConfig extends PluginConfig
                 'label'   => __('GitHub Token (optional)'),
                 'hint'    => __('Token without any scopes, for higher API rate limits (60/h without, 5000/h with token)'),
                 'configuration' => ['size' => 50, 'length' => 255],
+                // Without it osTicket applies its password policy (6 to 128 characters)
+                'validator' => 'noop',
             ]),
         ];
     }

@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- The settings fields no longer cut off input after 30 characters, so a GitHub
-  token can be entered in full. A token saved with an earlier version may be
-  truncated and has to be entered again (#19)
+- The GitHub token field no longer cuts off input after 30 characters and is no
+  longer checked against the osTicket password policy. A token saved with an
+  earlier version may be truncated and has to be entered again (#19)
+- The check interval field is limited to 4 characters, as intended (#19)
 
 ### Security
 - Nothing yet

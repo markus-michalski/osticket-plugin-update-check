@@ -30,6 +30,18 @@ class UpdateCheckConfigTest extends TestCase
         $this->assertArrayNotHasKey('maxlength', $options);
     }
 
+    /**
+     * osTicket applies its password policy to a password field without its own
+     * validator, which rejects values longer than 128 characters.
+     */
+    #[Test]
+    public function tokenIsNotValidatedAsAPassword(): void
+    {
+        $options = (new \UpdateCheckConfig())->getOptions()['github_token']->options;
+
+        $this->assertSame('noop', $options['validator'] ?? null);
+    }
+
     /** @return iterable<string, array{string, int, int}> */
     public static function fieldSizes(): iterable
     {

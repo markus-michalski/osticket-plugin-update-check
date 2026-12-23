@@ -423,8 +423,8 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     {
         $binaries = array_filter(
             [
-                dirname(PHP_BINARY) . '/php-cgi',
                 dirname(PHP_BINARY) . '/php-cgi' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+                dirname(PHP_BINARY) . '/php-cgi',
             ],
             is_executable(...)
         );

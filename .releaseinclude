@@ -9,8 +9,10 @@ config.php
 # Source classes
 src/
 src/AssetInjector.php
+src/CurlHttpClient.php
 src/FileCache.php
 src/GitHubReleaseChecker.php
+src/HttpClient.php
 src/PluginListInjection.php
 src/PluginPageRequest.php
 src/PluginUpdateCollector.php

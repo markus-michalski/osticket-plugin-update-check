@@ -21,8 +21,9 @@ if (file_exists(__DIR__ . '/config.php')) {
     require_once __DIR__ . '/config.php';
 }
 
-// Autoload src/ classes
-if (file_exists(__DIR__ . '/vendor/autoload.php')) {
+// Autoload src/ classes. The Composer autoloader throws on an older PHP version,
+// which would break every osTicket page.
+if (PHP_VERSION_ID >= 80200 && file_exists(__DIR__ . '/vendor/autoload.php')) {
     require_once __DIR__ . '/vendor/autoload.php';
 }
 
@@ -35,6 +36,7 @@ use Mmd\UpdateCheck\PluginUpdateCollector;
 
 class UpdateCheckPlugin extends Plugin
 {
+    /** @var string */
     public $config_class = 'UpdateCheckConfig';
 
     function isSingleton(): bool
@@ -42,6 +44,11 @@ class UpdateCheckPlugin extends Plugin
         return true;
     }
 
+    /**
+     * No native return type, osTicket declares none.
+     *
+     * @return array<string, string>|null Errors, or null on success
+     */
     function enable()
     {
         $errors = [];
@@ -57,6 +64,8 @@ class UpdateCheckPlugin extends Plugin
                 return $errors;
             }
         }
+
+        return null;
     }
 
     /**
@@ -76,6 +85,11 @@ class UpdateCheckPlugin extends Plugin
         // Only activate on the plugins list page. Checked without any autoloaded
         // class, so that a missing vendor/ is not logged on every other page.
         if (!$this->isPluginsPage()) {
+            return;
+        }
+
+        if (PHP_VERSION_ID < 80200) {
+            error_log('[UpdateCheck] PHP 8.2 or later is required, no update badges are shown. Running: ' . PHP_VERSION);
             return;
         }
 

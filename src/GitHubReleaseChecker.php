@@ -7,24 +7,30 @@ namespace Mmd\UpdateCheck;
 /**
  * Checks GitHub Releases API for the latest version of a repository.
  *
- * Uses cURL with timeout and caches results via FileCache.
+ * Fetches releases via HttpClient and caches results via FileCache.
  * Handles rate limits and errors gracefully.
  */
 class GitHubReleaseChecker
 {
-    private const CURL_TIMEOUT = 5;
     private const ERROR_CACHE_TTL = 3600; // 1 hour for errors
     private const USER_AGENT = 'osTicket-Plugin-UpdateChecker/0.1';
 
     private FileCache $cache;
     private int $successTtl;
     private string $githubToken;
+    private ?HttpClient $http;
 
-    public function __construct(FileCache $cache, int $successTtl = 21600, string $githubToken = '')
-    {
+    public function __construct(
+        FileCache $cache,
+        int $successTtl = 21600,
+        string $githubToken = '',
+        ?HttpClient $http = null
+    ) {
         $this->cache = $cache;
         $this->successTtl = $successTtl;
         $this->githubToken = $githubToken;
+        // Without ext-curl there is no client, and every release counts as unknown
+        $this->http = $http ?? (function_exists('curl_init') ? new CurlHttpClient() : null);
     }
 
     /**
@@ -125,12 +131,7 @@ class GitHubReleaseChecker
      */
     private function fetchFromGitHub(string $apiUrl): ?array
     {
-        if (!function_exists('curl_init')) {
-            return null;
-        }
-
-        $ch = curl_init($apiUrl);
-        if ($ch === false) {
+        if ($this->http === null) {
             return null;
         }
 
@@ -143,28 +144,16 @@ class GitHubReleaseChecker
             $headers[] = 'Authorization: Bearer ' . $this->githubToken;
         }
 
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT => self::CURL_TIMEOUT,
-            CURLOPT_CONNECTTIMEOUT => self::CURL_TIMEOUT,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-        ]);
+        $response = $this->http->get($apiUrl, $headers);
+        $status = $response['status'] ?? 0;
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($httpCode !== 200 || !is_string($response)) {
+        if ($response === null || $status !== 200) {
             $path = parse_url($apiUrl, PHP_URL_PATH) ?: $apiUrl;
-            error_log(sprintf('[UpdateCheck] GitHub API HTTP %d for %s', $httpCode, $path));
+            error_log(sprintf('[UpdateCheck] GitHub API HTTP %d for %s', $status, $path));
             return null;
         }
 
-        $data = json_decode($response, true);
+        $data = json_decode($response['body'], true);
         return is_array($data) ? $data : null;
     }
 }

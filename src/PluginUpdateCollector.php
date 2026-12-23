@@ -82,7 +82,7 @@ class PluginUpdateCollector
 
         $version = $plugin->getVersion() ?: '';
         $currentVersion = is_scalar($version) ? (string) $version : '';
-        $latestTag = $release['tag_name'] ?? '';
+        $latestTag = $release['tag_name'];
 
         if (!$this->checker->hasUpdate($currentVersion, $latestTag)) {
             return null;
@@ -91,7 +91,7 @@ class PluginUpdateCollector
         return [
             'current' => $currentVersion,
             'latest' => ltrim($latestTag, 'v'),
-            'url' => $release['html_url'] ?? '',
+            'url' => $release['html_url'],
         ];
     }
 }

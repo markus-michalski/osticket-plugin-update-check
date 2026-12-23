@@ -13,7 +13,7 @@ jobs:
 
     strategy:
       matrix:
-        php-version: ['8.2', '8.3']
+        php-version: ['8.2', '8.3', '8.4']
 
     steps:
       - name: Checkout code
@@ -43,6 +43,9 @@ jobs:
       - name: Run PHPUnit Tests
         run: vendor/bin/phpunit --testdox --no-coverage
 
+      - name: Run PHPStan
+        run: vendor/bin/phpstan analyse --no-progress
+
   package-validation:
     name: Package Validation
     runs-on: ubuntu-latest
@@ -67,8 +70,10 @@ jobs:
           test -f assets/update-badges.css || { echo "Error: CSS file not found"; exit 1; }
           test -f assets/update-badges.js || { echo "Error: JS file not found"; exit 1; }
           test -f src/AssetInjector.php || { echo "Error: AssetInjector.php not found"; exit 1; }
+          test -f src/CurlHttpClient.php || { echo "Error: CurlHttpClient.php not found"; exit 1; }
           test -f src/FileCache.php || { echo "Error: FileCache.php not found"; exit 1; }
           test -f src/GitHubReleaseChecker.php || { echo "Error: GitHubReleaseChecker.php not found"; exit 1; }
+          test -f src/HttpClient.php || { echo "Error: HttpClient.php not found"; exit 1; }
           test -f src/PluginListInjection.php || { echo "Error: PluginListInjection.php not found"; exit 1; }
           test -f src/PluginPageRequest.php || { echo "Error: PluginPageRequest.php not found"; exit 1; }
           test -f src/PluginUpdateCollector.php || { echo "Error: PluginUpdateCollector.php not found"; exit 1; }

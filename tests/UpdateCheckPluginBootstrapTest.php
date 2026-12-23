@@ -63,6 +63,90 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         yield 'no script name' => [''];
     }
 
+    /** The Composer autoloader throws on a PHP version below the one in composer.json. */
+    #[Test]
+    #[DataProvider('unsupportedPhpLogs')]
+    public function skipsTheAutoloaderOnAnUnsupportedPhpVersion(string $script, string $expectedLog): void
+    {
+        $file = $this->dir . '/class.UpdateCheckPlugin.php';
+        file_put_contents($file, str_replace('80200', '990000', (string) file_get_contents($file)));
+        mkdir($this->dir . '/vendor');
+        file_put_contents($this->dir . '/vendor/autoload.php', '<?php throw new RuntimeException("platform check");');
+
+        [$output, $log] = $this->bootstrapWithoutAutoloader($script);
+
+        $this->assertSame(['page rendered, buffers: 0'], $output);
+        $this->assertSame($expectedLog, (string) preg_replace('/^\[[^]]+\] /', '', $log));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unsupportedPhpLogs(): iterable
+    {
+        yield 'plugin list' => [
+            '/scp/plugins.php',
+            '[UpdateCheck] PHP 8.2 or later is required, no update badges are shown. Running: ' . PHP_VERSION . "\n",
+        ];
+        yield 'other page' => ['/scp/tickets.php', ''];
+    }
+
+    #[Test]
+    public function passesTheConfigurationToTheReleaseCheck(): void
+    {
+        // Replaces the default client, so that no request goes to GitHub
+        file_put_contents($this->dir . '/client.php', '<?php namespace Mmd\UpdateCheck;'
+            . ' class CurlHttpClient implements HttpClient {'
+            . ' public function get(string $url, array $headers): ?array {'
+            . ' file_put_contents(__DIR__ . "/headers.txt", implode("\n", $headers));'
+            . ' return ["status" => 200, "body" => json_encode(["tag_name" => "v2.0.0", "html_url" => ""])]; } }');
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
+            . ' require ' . var_export($this->dir . '/client.php', true) . ';'
+            . ' Plugin::$instances = [new PluginInstance(new PluginConfig("plugin.1",'
+            . ' ["cache_ttl" => "3", "github_token" => " secret-token "]))];';
+
+        [, $log] = $this->runBootstrap(
+            $autoloader,
+            '/scp/plugins.php',
+            [],
+            'echo ' . var_export(self::DOCUMENT, true) . ';'
+        );
+
+        $this->assertSame('', $log);
+        $this->assertStringEndsWith(
+            "\nAuthorization: Bearer secret-token",
+            (string) file_get_contents($this->dir . '/headers.txt')
+        );
+        $entry = json_decode((string) file_get_contents($this->cacheDir() . '/github_release_owner_repo.json'), true);
+        $this->assertEqualsWithDelta(time() + 3 * 3600, $entry['expires_at'], 30);
+    }
+
+    /** @param array{?array<string, string>, list<array<string, mixed>>} $expected */
+    #[Test]
+    #[DataProvider('singletonSetups')]
+    public function enableCreatesTheSingletonInstanceOnlyOnce(string $setup, array $expected): void
+    {
+        [$output] = $this->runBootstrap(
+            $setup,
+            '/scp/tickets.php',
+            [],
+            'echo json_encode([(new UpdateCheckPlugin())->enable(), Plugin::$addedInstances]);'
+        );
+
+        $this->assertSame($expected, json_decode(implode("\n", $output), true));
+    }
+
+    /** @return iterable<string, array{string, array{?array<string, string>, list<array<string, mixed>>}}> */
+    public static function singletonSetups(): iterable
+    {
+        $vars = ['name' => '', 'isactive' => 1, 'notes' => 'Auto-created singleton instance'];
+
+        yield 'no instance yet' => ['', [null, [$vars]]];
+        yield 'instance exists' => ['Plugin::$instances = [new PluginInstance()];', [null, []]];
+        yield 'creation fails' => [
+            'Plugin::$addInstanceError = "not saved";',
+            [['err' => 'not saved'], [$vars]],
+        ];
+    }
+
     #[Test]
     public function leavesNoBufferBehindWhenAServiceIsMissing(): void
     {
@@ -149,12 +233,17 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     /** Puts a newer release into the cache, so that no request goes to GitHub. */
     private function cacheRelease(): void
     {
-        $cache = $this->dir . '/tmp/osticket-update-check-' . substr(hash('sha256', $this->dir), 0, 16);
+        $cache = $this->cacheDir();
         mkdir($cache, 0700);
         file_put_contents($cache . '/github_release_owner_repo.json', (string) json_encode([
             'expires_at' => time() + 600,
             'data' => ['tag_name' => 'v2.0.0', 'html_url' => 'https://github.com/owner/repo'],
         ]));
+    }
+
+    private function cacheDir(): string
+    {
+        return $this->dir . '/tmp/osticket-update-check-' . substr(hash('sha256', $this->dir), 0, 16);
     }
 
     /**

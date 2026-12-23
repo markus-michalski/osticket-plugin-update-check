@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- Update badges show when the plugin list is opened through the admin navigation (PJAX)
 
 ### Security
 - Nothing yet

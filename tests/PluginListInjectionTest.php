@@ -18,7 +18,7 @@ class PluginListInjectionTest extends TestCase
 
     private int $collected = 0;
 
-    private function injection(bool $admin): PluginListInjection
+    private function injection(bool $admin, bool $fragment = false): PluginListInjection
     {
         return new PluginListInjection(
             new AssetInjector(dirname(__DIR__)),
@@ -26,7 +26,8 @@ class PluginListInjectionTest extends TestCase
             function (): array {
                 $this->collected++;
                 return self::UPDATES;
-            }
+            },
+            $fragment
         );
     }
 
@@ -37,6 +38,20 @@ class PluginListInjectionTest extends TestCase
         $injection->collect();
 
         $this->assertStringContainsString('__pluginUpdates', $injection->filter(self::PAGE));
+    }
+
+    #[Test]
+    public function injectsIntoFragmentOnlyInFragmentMode(): void
+    {
+        $fragment = '<div id="content"></div>';
+
+        $pjax = $this->injection(true, true);
+        $pjax->collect();
+        $this->assertStringContainsString('__pluginUpdates', $pjax->filter($fragment));
+
+        $fullPage = $this->injection(true);
+        $fullPage->collect();
+        $this->assertSame($fragment, $fullPage->filter($fragment));
     }
 
     #[Test]

@@ -70,6 +70,7 @@ jobs:
           test -f src/FileCache.php || { echo "Error: FileCache.php not found"; exit 1; }
           test -f src/GitHubReleaseChecker.php || { echo "Error: GitHubReleaseChecker.php not found"; exit 1; }
           test -f src/PluginListInjection.php || { echo "Error: PluginListInjection.php not found"; exit 1; }
+          test -f src/PluginPageRequest.php || { echo "Error: PluginPageRequest.php not found"; exit 1; }
           test -f src/PluginUpdateCollector.php || { echo "Error: PluginUpdateCollector.php not found"; exit 1; }
           echo "All required files present"
 

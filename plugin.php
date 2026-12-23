@@ -13,7 +13,7 @@
 
 return [
     'id'          => 'net.michalski:update-check',
-    'version' =>        '1.0.1',
+    'version' =>        '2.0.0',
     'name'        => /* trans */ 'Plugin Update Checker',
     'author'      => 'Markus Michalski',
     'description' => /* trans */ 'Checks GitHub for plugin updates and shows badges in the plugin list',

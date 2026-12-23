@@ -39,21 +39,25 @@ class UpdateCheckPlugin extends Plugin
     /** @var string */
     public $config_class = 'UpdateCheckConfig';
 
-    function isSingleton(): bool
+    private static bool $bootstrapped = false;
+
+    /** One instance holds the configuration, so osTicket must not offer another one. */
+    function isMultiInstance(): bool
     {
-        return true;
+        return false;
     }
 
     /**
+     * Creates that instance on install. osTicket ignores the result, so errors are logged.
      * No native return type, osTicket declares none.
      *
-     * @return array<string, string>|null Errors, or null on success
+     * @return bool
      */
     function enable()
     {
         $errors = [];
 
-        if ($this->isSingleton() && $this->getNumInstances() === 0) {
+        if ($this->getNumInstances() === 0) {
             $vars = [
                 'name' => $this->getName(),
                 'isactive' => 1,
@@ -61,11 +65,11 @@ class UpdateCheckPlugin extends Plugin
             ];
 
             if (!$this->addInstance($vars, $errors)) {
-                return $errors;
+                error_log('[UpdateCheck] Creating the plugin instance failed: ' . implode(', ', $errors));
             }
         }
 
-        return null;
+        return true;
     }
 
     /**
@@ -73,6 +77,12 @@ class UpdateCheckPlugin extends Plugin
      */
     public function bootstrap(): void
     {
+        // osTicket calls this once per instance, and older installations may hold two
+        if (self::$bootstrapped) {
+            return;
+        }
+        self::$bootstrapped = true;
+
         try {
             $this->registerInjection();
         } catch (\Throwable $e) {
@@ -105,13 +115,14 @@ class UpdateCheckPlugin extends Plugin
         $githubToken = '';
 
         try {
-            $config = $this->getInstanceConfig();
+            // osTicket has side loaded the instance config at this point
+            $config = $this->getConfig();
             if ($config) {
                 $cacheTtl = max(1, (int) ($config->get('cache_ttl') ?: 6));
                 $githubToken = trim((string) ($config->get('github_token') ?: ''));
             }
         } catch (\Throwable $e) {
-            $this->logConfigError($e);
+            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
         }
 
         // Build services
@@ -145,26 +156,5 @@ class UpdateCheckPlugin extends Plugin
         $script = $_SERVER['SCRIPT_NAME'] ?? '';
 
         return is_string($script) && basename($script) === 'plugins.php';
-    }
-
-    private function logConfigError(\Throwable $e): void
-    {
-        error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
-    }
-
-    /**
-     * Get config from active plugin instance (not the base config with defaults only).
-     */
-    private function getInstanceConfig(): ?\PluginConfig
-    {
-        try {
-            foreach ($this->getActiveInstances() as $instance) {
-                return $instance->getConfig();
-            }
-        } catch (\Throwable $e) {
-            $this->logConfigError($e);
-        }
-
-        return $this->getConfig();
     }
 }

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plugins in repositories with a dot in their name are checked
 - Only plain `github.com` repository URLs are accepted; look-alike hosts and URLs with a query string or fragment are skipped
 - `1.0` and `1.0.0` count as the same version
+- Only one plugin instance can be added
 
 ### Security
 - CI actions are pinned to commit SHAs, and Dependabot checks for updates

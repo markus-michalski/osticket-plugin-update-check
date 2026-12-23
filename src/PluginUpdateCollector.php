@@ -40,7 +40,7 @@ class PluginUpdateCollector
 
             // One broken plugin must not hide the updates of the others
             try {
-                $updateInfo = $this->checkPlugin($plugin, $path);
+                $updateInfo = $this->checkPlugin($plugin);
                 if ($updateInfo !== null) {
                     $updates[$plugin->getId()] = $updateInfo;
                 }
@@ -57,7 +57,7 @@ class PluginUpdateCollector
      *
      * @return array{current: string, latest: string, url: string}|null
      */
-    private function checkPlugin(\Plugin $plugin, string $path): ?array
+    private function checkPlugin(\Plugin $plugin): ?array
     {
         // Get plugin metadata including the URL field
         $info = \PluginManager::getInfoForPath(

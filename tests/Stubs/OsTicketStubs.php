@@ -11,7 +11,8 @@ if (!class_exists('Plugin', false)) {
     {
         public static ?string $configError = null;
 
-        public static string $failingConfigMethod = '';
+        /** The instance config osTicket side loads before it calls bootstrap() */
+        public static ?PluginConfig $config = null;
 
         /** @var list<PluginInstance> */
         public static array $instances = [];
@@ -28,12 +29,9 @@ if (!class_exists('Plugin', false)) {
         ) {
         }
 
-        /** @return iterable<PluginInstance> */
-        public function getActiveInstances(): iterable
+        public function isMultiInstance(): bool
         {
-            $this->failIfConfigured(__FUNCTION__);
-
-            return self::$instances;
+            return true;
         }
 
         public function getNumInstances(): int
@@ -65,16 +63,11 @@ if (!class_exists('Plugin', false)) {
 
         public function getConfig(): ?PluginConfig
         {
-            $this->failIfConfigured(__FUNCTION__);
-
-            return null;
-        }
-
-        private function failIfConfigured(string $method): void
-        {
-            if (self::$failingConfigMethod === $method) {
-                throw new \RuntimeException((string) self::$configError);
+            if (self::$configError !== null) {
+                throw new \RuntimeException(self::$configError);
             }
+
+            return self::$config;
         }
 
         public function getId(): int
@@ -129,14 +122,6 @@ if (!class_exists('PluginConfig', false)) {
 if (!class_exists('PluginInstance', false)) {
     class PluginInstance
     {
-        public function __construct(private ?PluginConfig $config = null)
-        {
-        }
-
-        public function getConfig(): ?PluginConfig
-        {
-            return $this->config;
-        }
     }
 }
 

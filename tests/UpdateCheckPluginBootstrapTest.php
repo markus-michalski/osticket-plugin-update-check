@@ -100,8 +100,8 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             . ' return ["status" => 200, "body" => json_encode(["tag_name" => "v2.0.0", "html_url" => ""])]; } }');
         $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
             . ' require ' . var_export($this->dir . '/client.php', true) . ';'
-            . ' Plugin::$instances = [new PluginInstance(new PluginConfig("plugin.1",'
-            . ' ["cache_ttl" => "3", "github_token" => " secret-token "]))];';
+            . ' Plugin::$config = new PluginConfig("plugin.1.instance.1",'
+            . ' ["cache_ttl" => "3", "github_token" => " secret-token "]);';
 
         [, $log] = $this->runBootstrap(
             $autoloader,
@@ -119,32 +119,66 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $this->assertEqualsWithDelta(time() + 3 * 3600, $entry['expires_at'], 30);
     }
 
-    /** @param array{?array<string, string>, list<array<string, mixed>>} $expected */
+    /** @param list<array<string, mixed>> $added */
     #[Test]
     #[DataProvider('singletonSetups')]
-    public function enableCreatesTheSingletonInstanceOnlyOnce(string $setup, array $expected): void
+    public function enableCreatesTheSingletonInstanceOnlyOnce(string $setup, array $added, string $expectedLog): void
     {
-        [$output] = $this->runBootstrap(
+        [$output, $log] = $this->runBootstrap(
             $setup,
             '/scp/tickets.php',
             [],
             'echo json_encode([(new UpdateCheckPlugin())->enable(), Plugin::$addedInstances]);'
         );
 
-        $this->assertSame($expected, json_decode(implode("\n", $output), true));
+        $this->assertSame([true, $added], json_decode(implode("\n", $output), true));
+        $this->assertSame($expectedLog, (string) preg_replace('/^\[[^]]+\] /', '', $log));
     }
 
-    /** @return iterable<string, array{string, array{?array<string, string>, list<array<string, mixed>>}}> */
+    /** @return iterable<string, array{string, list<array<string, mixed>>, string}> */
     public static function singletonSetups(): iterable
     {
         $vars = ['name' => '', 'isactive' => 1, 'notes' => 'Auto-created singleton instance'];
 
-        yield 'no instance yet' => ['', [null, [$vars]]];
-        yield 'instance exists' => ['Plugin::$instances = [new PluginInstance()];', [null, []]];
+        yield 'no instance yet' => ['', [$vars], ''];
+        yield 'instance exists' => ['Plugin::$instances = [new PluginInstance()];', [], ''];
         yield 'creation fails' => [
             'Plugin::$addInstanceError = "not saved";',
-            [['err' => 'not saved'], [$vars]],
+            [$vars],
+            "[UpdateCheck] Creating the plugin instance failed: not saved\n",
         ];
+    }
+
+    /** osTicket offers "Add New Instance" unless the plugin says it is not multi-instance. */
+    #[Test]
+    public function allowsOnlyOneInstance(): void
+    {
+        [$output] = $this->runBootstrap(
+            '',
+            '/scp/tickets.php',
+            [],
+            'var_export((new UpdateCheckPlugin())->isMultiInstance());'
+        );
+
+        $this->assertSame(['false'], $output);
+    }
+
+    /** Installations may still hold a second instance, which osTicket bootstraps as well. */
+    #[Test]
+    public function registersTheInjectionOnlyOnce(): void
+    {
+        $this->cacheRelease();
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';';
+
+        [$output, $log] = $this->runBootstrap(
+            $autoloader,
+            '/scp/plugins.php',
+            [],
+            '(new UpdateCheckPlugin())->bootstrap(); echo "buffers: ", ob_get_level() - $level;'
+        );
+
+        $this->assertSame(['buffers: 1'], $output);
+        $this->assertSame('', $log);
     }
 
     #[Test]
@@ -164,13 +198,11 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     }
 
     #[Test]
-    #[DataProvider('configFailures')]
-    public function logsAnUnreadableConfiguration(string $failingMethod): void
+    public function logsAnUnreadableConfiguration(): void
     {
         $this->cacheRelease();
         $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
-            . ' Plugin::$configError = "config broken";'
-            . ' Plugin::$failingConfigMethod = ' . var_export($failingMethod, true) . ';';
+            . ' Plugin::$configError = "config broken";';
 
         [$output, $log] = $this->runBootstrap(
             $autoloader,
@@ -182,13 +214,6 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $this->assertStringContainsString('[UpdateCheck] Reading the configuration failed', $log);
         $this->assertStringContainsString('config broken', $log);
         $this->assertStringContainsString('window.__pluginUpdates', implode("\n", $output));
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function configFailures(): iterable
-    {
-        yield 'instance lookup' => ['getActiveInstances'];
-        yield 'base config' => ['getConfig'];
     }
 
     /** @param array<string, string> $server */

@@ -11,6 +11,8 @@ if (!class_exists('Plugin', false)) {
     {
         public static ?string $configError = null;
 
+        public static string $failingConfigMethod = '';
+
         public function __construct(
             private int $id = 0,
             private string $installPath = '',
@@ -21,16 +23,23 @@ if (!class_exists('Plugin', false)) {
         /** @return list<object> */
         public function getActiveInstances(): array
         {
-            if (self::$configError !== null) {
-                throw new \RuntimeException(self::$configError);
-            }
+            $this->failIfConfigured(__FUNCTION__);
 
             return [];
         }
 
         public function getConfig(): ?PluginConfig
         {
+            $this->failIfConfigured(__FUNCTION__);
+
             return null;
+        }
+
+        private function failIfConfigured(string $method): void
+        {
+            if (self::$failingConfigMethod === $method) {
+                throw new \RuntimeException((string) self::$configError);
+            }
         }
 
         public function getId(): int

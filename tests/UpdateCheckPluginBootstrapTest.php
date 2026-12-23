@@ -46,12 +46,21 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function otherPagesLogNothingWithoutAutoloader(): void
+    #[DataProvider('otherScripts')]
+    public function otherPagesLogNothingWithoutAutoloader(string $script): void
     {
-        [$output, $log] = $this->bootstrapWithoutAutoloader('/scp/tickets.php');
+        [$output, $log] = $this->bootstrapWithoutAutoloader($script);
 
         $this->assertSame(['page rendered, buffers: 0'], $output);
         $this->assertSame('', $log);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function otherScripts(): iterable
+    {
+        yield 'other page' => ['/scp/tickets.php'];
+        yield 'similar name' => ['/scp/myplugins.php'];
+        yield 'no script name' => [''];
     }
 
     #[Test]
@@ -71,11 +80,13 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     }
 
     #[Test]
-    public function logsAnUnreadableConfiguration(): void
+    #[DataProvider('configFailures')]
+    public function logsAnUnreadableConfiguration(string $failingMethod): void
     {
         $this->cacheRelease();
         $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
-            . ' Plugin::$configError = "config broken";';
+            . ' Plugin::$configError = "config broken";'
+            . ' Plugin::$failingConfigMethod = ' . var_export($failingMethod, true) . ';';
 
         [$output, $log] = $this->runBootstrap(
             $autoloader,
@@ -87,6 +98,13 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $this->assertStringContainsString('[UpdateCheck] Reading the configuration failed', $log);
         $this->assertStringContainsString('config broken', $log);
         $this->assertStringContainsString('window.__pluginUpdates', implode("\n", $output));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function configFailures(): iterable
+    {
+        yield 'instance lookup' => ['getActiveInstances'];
+        yield 'base config' => ['getConfig'];
     }
 
     /** @param array<string, string> $server */
@@ -118,7 +136,8 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     {
         yield 'full page load' => [[], self::DOCUMENT, true];
         yield 'PJAX navigation' => [self::PJAX, self::FRAGMENT, true];
-        yield 'plain AJAX' => [self::AJAX, self::FRAGMENT, false];
+        yield 'plain AJAX' => [self::AJAX, self::DOCUMENT, false];
+        yield 'subdirectory install' => [['SCRIPT_NAME' => '/support/scp/plugins.php'], self::DOCUMENT, true];
     }
 
     /** @return array{list<string>, string} */
@@ -153,7 +172,7 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             . ' PluginManager::$info = [INCLUDE_DIR . "plugins/a" => ["url" => "https://github.com/owner/repo"]];'
             . ' $thisstaff = new class { public function getId() { return 1; }'
             . ' public function isValid() { return true; } public function isAdmin() { return true; } };'
-            . ' $_SERVER = array_merge($_SERVER, ' . var_export(['SCRIPT_NAME' => $script] + $server, true) . ');'
+            . ' $_SERVER = array_merge($_SERVER, ' . var_export($server + ['SCRIPT_NAME' => $script], true) . ');'
             . ' $level = ob_get_level();'
             . ' (new UpdateCheckPlugin())->bootstrap();'
             . $page);

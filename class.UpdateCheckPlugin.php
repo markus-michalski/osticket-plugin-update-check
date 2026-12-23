@@ -30,6 +30,7 @@ use Mmd\UpdateCheck\AssetInjector;
 use Mmd\UpdateCheck\FileCache;
 use Mmd\UpdateCheck\GitHubReleaseChecker;
 use Mmd\UpdateCheck\PluginListInjection;
+use Mmd\UpdateCheck\PluginPageRequest;
 use Mmd\UpdateCheck\PluginUpdateCollector;
 
 class UpdateCheckPlugin extends Plugin
@@ -58,15 +59,30 @@ class UpdateCheckPlugin extends Plugin
         }
     }
 
+    /**
+     * Never throws: a failing update check must not break the osTicket page.
+     */
     public function bootstrap(): void
     {
-        // Only activate on the plugins list page
+        try {
+            $this->registerInjection();
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Bootstrap failed: ' . $e->getMessage());
+        }
+    }
+
+    private function registerInjection(): void
+    {
+        // Only activate on the plugins list page. Checked without any autoloaded
+        // class, so that a missing vendor/ is not logged on every other page.
         if (!$this->isPluginsPage()) {
             return;
         }
 
-        // Skip AJAX requests
-        if ($this->isAjaxRequest()) {
+        $request = new PluginPageRequest($_SERVER);
+
+        // Skip AJAX requests, except PJAX navigation
+        if ($request->isPlainAjax()) {
             return;
         }
 
@@ -81,7 +97,7 @@ class UpdateCheckPlugin extends Plugin
                 $githubToken = trim((string) ($config->get('github_token') ?: ''));
             }
         } catch (\Throwable $e) {
-            // Use defaults
+            $this->logConfigError($e);
         }
 
         // Build services
@@ -94,8 +110,11 @@ class UpdateCheckPlugin extends Plugin
         $injection = new PluginListInjection(
             new AssetInjector(__DIR__),
             fn (): bool => $this->isAdminRequest(),
-            fn (): array => $collector->collectUpdates()
+            fn (): array => $collector->collectUpdates(),
+            $request->isPjax()
         );
+
+        // Keep these last: an error after ob_start() would leave the buffer behind
         ob_start([$injection, 'filter']);
         register_shutdown_function([$injection, 'collect']);
     }
@@ -109,14 +128,14 @@ class UpdateCheckPlugin extends Plugin
 
     private function isPluginsPage(): bool
     {
-        $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
-        return $script === 'plugins.php';
+        $script = $_SERVER['SCRIPT_NAME'] ?? '';
+
+        return is_string($script) && basename($script) === 'plugins.php';
     }
 
-    private function isAjaxRequest(): bool
+    private function logConfigError(\Throwable $e): void
     {
-        $xRequestedWith = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
-        return strtolower($xRequestedWith) === 'xmlhttprequest';
+        error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
     }
 
     /**
@@ -129,7 +148,7 @@ class UpdateCheckPlugin extends Plugin
                 return $instance->getConfig();
             }
         } catch (\Throwable $e) {
-            // Fallback
+            $this->logConfigError($e);
         }
 
         return $this->getConfig();

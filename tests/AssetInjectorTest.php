@@ -85,4 +85,57 @@ class AssetInjectorTest extends TestCase
     {
         $this->assertSame('<html></html>', $this->injector->inject('<html></html>', []));
     }
+
+    public function testInjectAppendsAssetsToFragmentOnce(): void
+    {
+        $fragment = '<div id="content"><table></table></div>';
+        $updates = [7 => ['current' => '1.0.0', 'latest' => '1.2.0', 'url' => 'https://example.com']];
+
+        $result = $this->injector->inject($fragment, $updates, true);
+
+        $this->assertStringStartsWith($fragment, $result);
+        $stylePos = strpos($result, '<style data-plugin="update-check">');
+        $jsonPos = strpos($result, 'window.__pluginUpdates={"7"');
+        $jsPos = strpos($result, 'function injectBadges()');
+        $this->assertIsInt($stylePos);
+        $this->assertIsInt($jsonPos);
+        $this->assertIsInt($jsPos);
+        $this->assertLessThan($jsonPos, $stylePos);
+        $this->assertLessThan($jsPos, $jsonPos);
+
+        $this->assertSame($result, $this->injector->inject($result, $updates, true));
+    }
+
+    public function testInjectKeepsUpdateDataWithMalformedUtf8(): void
+    {
+        $updates = [
+            7 => ['current' => "1.0.0-b\xe4ta", 'latest' => '1.2.0', 'url' => 'https://example.com'],
+            8 => ['current' => '1.0.0', 'latest' => '1.2.0', 'url' => 'https://example.com'],
+        ];
+
+        $result = $this->injector->inject('<html><head></head><body></body></html>', $updates);
+
+        $this->assertStringContainsString('"8":{"current":"1.0.0"', $result);
+    }
+
+    public function testInjectLeavesBlankFragmentUntouched(): void
+    {
+        $this->assertSame('', $this->injector->inject('', [], true));
+        $this->assertSame(" \n", $this->injector->inject(" \n", [], true));
+    }
+
+    public function testInjectLeavesFragmentUntouchedOutsideFragmentMode(): void
+    {
+        $this->assertSame('<div></div>', $this->injector->inject('<div></div>', []));
+    }
+
+    public function testInjectTreatsCompleteDocumentTheSameInFragmentMode(): void
+    {
+        $html = '<html><head></head><body><p>Content</p></body></html>';
+
+        $this->assertSame(
+            $this->injector->inject($html, []),
+            $this->injector->inject($html, [], true)
+        );
+    }
 }

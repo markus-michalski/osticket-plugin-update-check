@@ -20,11 +20,13 @@ class PluginListInjection
     /**
      * @param Closure(): bool $isAdmin
      * @param Closure(): array<int, array{current: string, latest: string, url: string}> $collect
+     * @param bool $fragment Whether the response is a PJAX fragment
      */
     public function __construct(
         private AssetInjector $injector,
         private Closure $isAdmin,
-        private Closure $collect
+        private Closure $collect,
+        private bool $fragment = false
     ) {
     }
 
@@ -47,7 +49,7 @@ class PluginListInjection
         }
 
         try {
-            return $this->injector->inject($buffer, $this->updates);
+            return $this->injector->inject($buffer, $this->updates, $this->fragment);
         } catch (\Throwable $e) {
             error_log('[UpdateCheck] Asset injection failed: ' . $e->getMessage());
             return $buffer;

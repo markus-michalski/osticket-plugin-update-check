@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mmd\UpdateCheck\Tests;
+
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Runs bootstrap() in its own PHP process: it needs osTicket globals, and the
+ * test process always has the Composer autoloader registered.
+ */
+#[CoversNothing]
+class UpdateCheckPluginBootstrapTest extends TestCase
+{
+    private const FRAGMENT = '<div id="content"></div>';
+    private const DOCUMENT = '<html><head></head><body></body></html>';
+    private const PJAX = ['HTTP_X_PJAX' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+    private const AJAX = ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        $this->dir = sys_get_temp_dir() . '/update-check-bootstrap-' . bin2hex(random_bytes(6));
+        mkdir($this->dir, 0700);
+        mkdir($this->dir . '/tmp', 0700);
+        copy(dirname(__DIR__) . '/class.UpdateCheckPlugin.php', $this->dir . '/class.UpdateCheckPlugin.php');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->remove($this->dir);
+    }
+
+    #[Test]
+    public function pageStillRendersWithoutAutoloader(): void
+    {
+        [$output, $log] = $this->bootstrapWithoutAutoloader('/scp/plugins.php');
+
+        $this->assertSame(['page rendered, buffers: 0'], $output);
+        $this->assertStringContainsString('[UpdateCheck] Bootstrap failed', $log);
+    }
+
+    #[Test]
+    #[DataProvider('otherScripts')]
+    public function otherPagesLogNothingWithoutAutoloader(string $script): void
+    {
+        [$output, $log] = $this->bootstrapWithoutAutoloader($script);
+
+        $this->assertSame(['page rendered, buffers: 0'], $output);
+        $this->assertSame('', $log);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function otherScripts(): iterable
+    {
+        yield 'other page' => ['/scp/tickets.php'];
+        yield 'similar name' => ['/scp/myplugins.php'];
+        yield 'no script name' => [''];
+    }
+
+    #[Test]
+    public function leavesNoBufferBehindWhenAServiceIsMissing(): void
+    {
+        $src = var_export(dirname(__DIR__) . '/src/', true);
+        $autoloader = 'spl_autoload_register(function (string $class): void {'
+            . ' $name = substr($class, strlen("Mmd\\\\UpdateCheck\\\\"));'
+            . ' if (str_starts_with($class, "Mmd\\\\") && $name !== "PluginListInjection") {'
+            . ' require ' . $src . ' . $name . ".php"; } });';
+
+        [$output, $log] = $this->runBootstrap($autoloader, '/scp/plugins.php', [], 'echo "page rendered, buffers: ",'
+            . ' ob_get_level() - $level;');
+
+        $this->assertSame(['page rendered, buffers: 0'], $output);
+        $this->assertStringContainsString('PluginListInjection', $log);
+    }
+
+    #[Test]
+    #[DataProvider('configFailures')]
+    public function logsAnUnreadableConfiguration(string $failingMethod): void
+    {
+        $this->cacheRelease();
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
+            . ' Plugin::$configError = "config broken";'
+            . ' Plugin::$failingConfigMethod = ' . var_export($failingMethod, true) . ';';
+
+        [$output, $log] = $this->runBootstrap(
+            $autoloader,
+            '/scp/plugins.php',
+            [],
+            'echo ' . var_export(self::DOCUMENT, true) . ';'
+        );
+
+        $this->assertStringContainsString('[UpdateCheck] Reading the configuration failed', $log);
+        $this->assertStringContainsString('config broken', $log);
+        $this->assertStringContainsString('window.__pluginUpdates', implode("\n", $output));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function configFailures(): iterable
+    {
+        yield 'instance lookup' => ['getActiveInstances'];
+        yield 'base config' => ['getConfig'];
+    }
+
+    /** @param array<string, string> $server */
+    #[Test]
+    #[DataProvider('requests')]
+    public function addsBadgeDataToTheResponse(array $server, string $page, bool $injected): void
+    {
+        $this->cacheRelease();
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';';
+
+        [$output, $log] = $this->runBootstrap(
+            $autoloader,
+            '/scp/plugins.php',
+            $server,
+            'echo ' . var_export($page, true) . ';'
+        );
+        $html = implode("\n", $output);
+
+        $this->assertSame('', $log);
+        if ($injected) {
+            $this->assertStringContainsString('window.__pluginUpdates={"7"', $html);
+        } else {
+            $this->assertSame($page, $html);
+        }
+    }
+
+    /** @return iterable<string, array{array<string, string>, string, bool}> */
+    public static function requests(): iterable
+    {
+        yield 'full page load' => [[], self::DOCUMENT, true];
+        yield 'PJAX navigation' => [self::PJAX, self::FRAGMENT, true];
+        yield 'plain AJAX' => [self::AJAX, self::DOCUMENT, false];
+        yield 'subdirectory install' => [['SCRIPT_NAME' => '/support/scp/plugins.php'], self::DOCUMENT, true];
+    }
+
+    /** @return array{list<string>, string} */
+    private function bootstrapWithoutAutoloader(string $script): array
+    {
+        return $this->runBootstrap('', $script, [], 'echo "page rendered, buffers: ", ob_get_level() - $level;');
+    }
+
+    /** Puts a newer release into the cache, so that no request goes to GitHub. */
+    private function cacheRelease(): void
+    {
+        $cache = $this->dir . '/tmp/osticket-update-check-' . substr(hash('sha256', $this->dir), 0, 16);
+        mkdir($cache, 0700);
+        file_put_contents($cache . '/github_release_owner_repo.json', (string) json_encode([
+            'expires_at' => time() + 600,
+            'data' => ['tag_name' => 'v2.0.0', 'html_url' => 'https://github.com/owner/repo'],
+        ]));
+    }
+
+    /**
+     * @param array<string, string> $server
+     * @return array{list<string>, string} Output lines and error log
+     */
+    private function runBootstrap(string $autoloader, string $script, array $server, string $page): array
+    {
+        file_put_contents($this->dir . '/run.php', '<?php'
+            . ' define("INCLUDE_DIR", "/osticket/include/");'
+            . ' require ' . var_export(__DIR__ . '/Stubs/OsTicketStubs.php', true) . ';'
+            . $autoloader
+            . ' require ' . var_export($this->dir . '/class.UpdateCheckPlugin.php', true) . ';'
+            . ' PluginManager::$installed = ["plugins/a" => new Plugin(7, "plugins/a", "1.0.0")];'
+            . ' PluginManager::$info = [INCLUDE_DIR . "plugins/a" => ["url" => "https://github.com/owner/repo"]];'
+            . ' $thisstaff = new class { public function getId() { return 1; }'
+            . ' public function isValid() { return true; } public function isAdmin() { return true; } };'
+            . ' $_SERVER = array_merge($_SERVER, ' . var_export($server + ['SCRIPT_NAME' => $script], true) . ');'
+            . ' $level = ob_get_level();'
+            . ' (new UpdateCheckPlugin())->bootstrap();'
+            . $page);
+
+        exec(sprintf(
+            '%s -d display_errors=0 -d log_errors=1 -d error_log=%s -d sys_temp_dir=%s %s',
+            escapeshellarg(PHP_BINARY),
+            escapeshellarg($this->dir . '/error.log'),
+            escapeshellarg($this->dir . '/tmp'),
+            escapeshellarg($this->dir . '/run.php')
+        ), $output, $exitCode);
+
+        $this->assertSame(0, $exitCode);
+        $log = $this->dir . '/error.log';
+
+        return [$output, is_file($log) ? (string) file_get_contents($log) : ''];
+    }
+
+    private function remove(string $dir): void
+    {
+        foreach (glob($dir . '/*') ?: [] as $path) {
+            is_dir($path) ? $this->remove($path) : unlink($path);
+        }
+        rmdir($dir);
+    }
+}

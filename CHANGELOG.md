@@ -20,7 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- Update badges show when the plugin list is opened through the admin navigation (PJAX)
+- Update badges no longer appear on other admin lists, such as help topics
+- A failing update check is logged and no longer breaks the plugin list
+- Invalid metadata in one plugin no longer hides the update badges of all other plugins
 
 ### Security
 - Nothing yet

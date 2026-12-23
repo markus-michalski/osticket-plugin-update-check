@@ -38,9 +38,14 @@ class PluginUpdateCollector
                 continue;
             }
 
-            $updateInfo = $this->checkPlugin($plugin, $path);
-            if ($updateInfo !== null) {
-                $updates[$plugin->getId()] = $updateInfo;
+            // One broken plugin must not hide the updates of the others
+            try {
+                $updateInfo = $this->checkPlugin($plugin, $path);
+                if ($updateInfo !== null) {
+                    $updates[$plugin->getId()] = $updateInfo;
+                }
+            } catch (\Throwable $e) {
+                error_log(sprintf('[UpdateCheck] Update check failed for %s: %s', $path, $e->getMessage()));
             }
         }
 
@@ -64,8 +69,9 @@ class PluginUpdateCollector
             return null;
         }
 
+        // The metadata comes from the plugin.php of other plugins and can hold any type
         $url = $info['url'] ?? '';
-        if (empty($url) || !$this->checker->isGitHubUrl($url)) {
+        if (!is_string($url) || $url === '' || !$this->checker->isGitHubUrl($url)) {
             return null;
         }
 
@@ -74,7 +80,8 @@ class PluginUpdateCollector
             return null;
         }
 
-        $currentVersion = $plugin->getVersion() ?: '';
+        $version = $plugin->getVersion() ?: '';
+        $currentVersion = is_scalar($version) ? (string) $version : '';
         $latestTag = $release['tag_name'] ?? '';
 
         if (!$this->checker->hasUpdate($currentVersion, $latestTag)) {

@@ -12,6 +12,7 @@ src/AssetInjector.php
 src/FileCache.php
 src/GitHubReleaseChecker.php
 src/PluginListInjection.php
+src/PluginPageRequest.php
 src/PluginUpdateCollector.php
 
 # Assets

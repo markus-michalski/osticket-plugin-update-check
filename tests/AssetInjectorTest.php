@@ -106,6 +106,18 @@ class AssetInjectorTest extends TestCase
         $this->assertSame($result, $this->injector->inject($result, $updates, true));
     }
 
+    public function testInjectKeepsUpdateDataWithMalformedUtf8(): void
+    {
+        $updates = [
+            7 => ['current' => "1.0.0-b\xe4ta", 'latest' => '1.2.0', 'url' => 'https://example.com'],
+            8 => ['current' => '1.0.0', 'latest' => '1.2.0', 'url' => 'https://example.com'],
+        ];
+
+        $result = $this->injector->inject('<html><head></head><body></body></html>', $updates);
+
+        $this->assertStringContainsString('"8":{"current":"1.0.0"', $result);
+    }
+
     public function testInjectLeavesBlankFragmentUntouched(): void
     {
         $this->assertSame('', $this->injector->inject('', [], true));

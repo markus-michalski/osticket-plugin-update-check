@@ -9,11 +9,28 @@ declare(strict_types=1);
 if (!class_exists('Plugin', false)) {
     class Plugin
     {
+        public static ?string $configError = null;
+
         public function __construct(
             private int $id = 0,
             private string $installPath = '',
             private mixed $version = null
         ) {
+        }
+
+        /** @return list<object> */
+        public function getActiveInstances(): array
+        {
+            if (self::$configError !== null) {
+                throw new \RuntimeException(self::$configError);
+            }
+
+            return [];
+        }
+
+        public function getConfig(): ?PluginConfig
+        {
+            return null;
         }
 
         public function getId(): int
@@ -36,6 +53,12 @@ if (!class_exists('Plugin', false)) {
         {
             return $this->version;
         }
+    }
+}
+
+if (!class_exists('PluginConfig', false)) {
+    class PluginConfig
+    {
     }
 }
 

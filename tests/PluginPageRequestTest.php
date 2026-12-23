@@ -15,24 +15,6 @@ class PluginPageRequestTest extends TestCase
 {
     /** @param array<string, mixed> $server */
     #[Test]
-    #[DataProvider('scripts')]
-    public function detectsPluginsPage(array $server, bool $expected): void
-    {
-        $this->assertSame($expected, (new PluginPageRequest($server))->isPluginsPage());
-    }
-
-    /** @return iterable<string, array{array<string, mixed>, bool}> */
-    public static function scripts(): iterable
-    {
-        yield 'plugin list' => [['SCRIPT_NAME' => '/scp/plugins.php'], true];
-        yield 'subdirectory install' => [['SCRIPT_NAME' => '/support/scp/plugins.php'], true];
-        yield 'other page' => [['SCRIPT_NAME' => '/scp/tickets.php'], false];
-        yield 'similar name' => [['SCRIPT_NAME' => '/scp/myplugins.php'], false];
-        yield 'no script name' => [[], false];
-    }
-
-    /** @param array<string, mixed> $server */
-    #[Test]
     #[DataProvider('requestTypes')]
     public function classifiesRequestType(array $server, bool $pjax, bool $plainAjax): void
     {

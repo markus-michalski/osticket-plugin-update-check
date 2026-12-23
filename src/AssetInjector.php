@@ -71,7 +71,7 @@ class AssetInjector
         // JSON config with XSS protection
         $json = json_encode(
             $updateData,
-            JSON_HEX_TAG | JSON_HEX_APOS | JSON_THROW_ON_ERROR
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
         );
 
         $html = '<script data-plugin="update-check">'

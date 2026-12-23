@@ -73,12 +73,13 @@ class UpdateCheckPlugin extends Plugin
 
     private function registerInjection(): void
     {
-        $request = new PluginPageRequest($_SERVER);
-
-        // Only activate on the plugins list page
-        if (!$request->isPluginsPage()) {
+        // Only activate on the plugins list page. Checked without any autoloaded
+        // class, so that a missing vendor/ is not logged on every other page.
+        if (!$this->isPluginsPage()) {
             return;
         }
+
+        $request = new PluginPageRequest($_SERVER);
 
         // Skip AJAX requests, except PJAX navigation
         if ($request->isPlainAjax()) {
@@ -96,7 +97,7 @@ class UpdateCheckPlugin extends Plugin
                 $githubToken = trim((string) ($config->get('github_token') ?: ''));
             }
         } catch (\Throwable $e) {
-            // Use defaults
+            $this->logConfigError($e);
         }
 
         // Build services
@@ -125,6 +126,18 @@ class UpdateCheckPlugin extends Plugin
         return $thisstaff && $thisstaff->getId() && $thisstaff->isValid() && $thisstaff->isAdmin();
     }
 
+    private function isPluginsPage(): bool
+    {
+        $script = $_SERVER['SCRIPT_NAME'] ?? '';
+
+        return is_string($script) && basename($script) === 'plugins.php';
+    }
+
+    private function logConfigError(\Throwable $e): void
+    {
+        error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+    }
+
     /**
      * Get config from active plugin instance (not the base config with defaults only).
      */
@@ -135,7 +148,7 @@ class UpdateCheckPlugin extends Plugin
                 return $instance->getConfig();
             }
         } catch (\Throwable $e) {
-            // Fallback
+            $this->logConfigError($e);
         }
 
         return $this->getConfig();

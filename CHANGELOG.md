@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Invalid metadata in one plugin no longer hides the update badges of all other plugins
 
 ### Security
-- Nothing yet
+- CI actions are pinned to commit SHAs, and Dependabot checks for updates
 
 ## [1.0.1] - 2026-12-22
 

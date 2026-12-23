@@ -59,7 +59,19 @@ class UpdateCheckPlugin extends Plugin
         }
     }
 
+    /**
+     * Never throws: a failing update check must not break the osTicket page.
+     */
     public function bootstrap(): void
+    {
+        try {
+            $this->registerInjection();
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Bootstrap failed: ' . $e->getMessage());
+        }
+    }
+
+    private function registerInjection(): void
     {
         $request = new PluginPageRequest($_SERVER);
 
@@ -100,6 +112,8 @@ class UpdateCheckPlugin extends Plugin
             fn (): array => $collector->collectUpdates(),
             $request->isPjax()
         );
+
+        // Keep these last: an error after ob_start() would leave the buffer behind
         ob_start([$injection, 'filter']);
         register_shutdown_function([$injection, 'collect']);
     }

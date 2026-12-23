@@ -16,7 +16,7 @@ class VersionSourceTest extends TestCase
     public function onlyThePluginMetadataStatesTheVersion(): void
     {
         $root = dirname(__DIR__);
-        $files = array_merge(glob($root . '/*.php') ?: [], glob($root . '/{src,assets}/*', GLOB_BRACE) ?: []);
+        $files = array_merge(glob($root . '/*.php') ?: [], glob($root . '/src/*') ?: [], glob($root . '/assets/*') ?: []);
 
         $this->assertNotEmpty($files);
         foreach ($files as $file) {

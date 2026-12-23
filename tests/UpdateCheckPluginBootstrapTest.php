@@ -207,6 +207,11 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             [$vars],
             "[UpdateCheck] Creating the plugin instance failed: not saved\n",
         ];
+        yield 'creation fails silently' => [
+            'Plugin::$addInstanceFails = true;',
+            [$vars],
+            "[UpdateCheck] Creating the plugin instance failed: unknown reason\n",
+        ];
         yield 'instance stays disabled' => [
             'Plugin::$instanceUpdateError = "not enabled";',
             [$vars],
@@ -269,16 +274,28 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
             . ' Plugin::$configError = "config broken";';
 
+        // osTicket drops the instance config after bootstrap(), so only bootstrap() can see the error
         [$output, $log] = $this->runBootstrap(
             $autoloader,
             '/scp/plugins.php',
             [],
-            'echo ' . var_export(self::DOCUMENT, true) . ';'
+            'Plugin::$configError = null; echo ' . var_export(self::DOCUMENT, true) . ';'
         );
 
         $this->assertStringContainsString('[UpdateCheck] Reading the configuration failed', $log);
-        $this->assertStringContainsString('config broken', $log);
+        $this->assertSame(1, substr_count($log, 'config broken'));
         $this->assertStringContainsString('window.__pluginUpdates', implode("\n", $output));
+    }
+
+    #[Test]
+    public function otherPagesDoNotLogAnUnreadableConfiguration(): void
+    {
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
+            . ' Plugin::$configError = "config broken";';
+
+        [, $log] = $this->runBootstrap($autoloader, '/scp/tickets.php', [], 'echo "done";');
+
+        $this->assertSame('', $log);
     }
 
     /** @param array<string, string> $server */
@@ -382,6 +399,50 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         );
 
         $this->assertSame(['20'], $output);
+    }
+
+    /** With less time than one request may take, cron must not start any. */
+    #[Test]
+    public function cronKeepsToItsTimeLimit(): void
+    {
+        mkdir($this->cacheDir(), 0700);
+        $file = $this->dir . '/class.UpdateCheckPlugin.php';
+        $source = str_replace('REFRESH_BUDGET = 20;', 'REFRESH_BUDGET = 4;', (string) file_get_contents($file), $count);
+        $this->assertSame(1, $count);
+        file_put_contents($file, $source);
+
+        [, $log] = $this->runBootstrap($this->fakeClient(), '/scp/autocron.php', [], self::CRON);
+
+        $this->assertSame('', $log);
+        $this->assertFileDoesNotExist($this->dir . '/headers.txt');
+    }
+
+    /** A crontab may run api/cron.php with php-cgi, which is a command line run too. */
+    #[Test]
+    public function phpCgiCronNeverCreatesTheCacheDirectory(): void
+    {
+        $binaries = array_filter(
+            [
+                dirname(PHP_BINARY) . '/php-cgi',
+                dirname(PHP_BINARY) . '/php-cgi' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+            ],
+            is_executable(...)
+        );
+        if ($binaries === []) {
+            $this->markTestSkipped('php-cgi is not installed');
+        }
+        $this->writeScript($this->fakeClient(), '/api/cron.php', [], self::CRON . ' echo PHP_SAPI;');
+
+        exec(sprintf(
+            'env -u REQUEST_METHOD -u HTTP_HOST %s -q -d sys_temp_dir=%s -f %s',
+            escapeshellarg((string) reset($binaries)),
+            escapeshellarg($this->dir . '/tmp'),
+            escapeshellarg($this->dir . '/run.php')
+        ), $output, $exitCode);
+
+        $this->assertSame(0, $exitCode);
+        $this->assertSame(['cgi-fcgi'], $output);
+        $this->assertDirectoryDoesNotExist($this->cacheDir());
     }
 
     /** The staff auto-cron runs inside the web server, which may create the directory. */

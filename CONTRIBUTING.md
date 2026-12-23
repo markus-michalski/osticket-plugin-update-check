@@ -35,7 +35,7 @@ tests/                              # PHPUnit tests
 
 ### How It Works
 
-On the osTicket `cron` signal the plugin reads the `plugin.php` metadata of all installed plugins and queries the GitHub Releases API for those with a GitHub URL. The plugin list renders from this cache only and never sends a request.
+On the osTicket `cron` signal the plugin reads the `plugin.php` metadata of all installed plugins and queries the GitHub Releases API for those with a GitHub URL, and caches the results. The plugin list renders from this cache only and never sends a request.
 
 ## Testing
 

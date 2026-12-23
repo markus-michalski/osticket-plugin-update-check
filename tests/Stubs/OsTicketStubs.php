@@ -22,6 +22,9 @@ if (!class_exists('Plugin', false)) {
 
         public static ?string $addInstanceError = null;
 
+        /** Fails without saying why */
+        public static bool $addInstanceFails = false;
+
         /** osTicket returns the instance even when storing its settings failed */
         public static ?string $instanceUpdateError = null;
 
@@ -53,6 +56,10 @@ if (!class_exists('Plugin', false)) {
             if (self::$addInstanceError !== null) {
                 $errors['err'] = self::$addInstanceError;
 
+                return false;
+            }
+
+            if (self::$addInstanceFails) {
                 return false;
             }
 

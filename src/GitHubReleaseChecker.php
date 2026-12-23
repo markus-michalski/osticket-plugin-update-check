@@ -8,7 +8,7 @@ namespace Mmd\UpdateCheck;
  * Checks GitHub Releases API for the latest version of a repository.
  *
  * Fetches releases via HttpClient and caches results via FileCache. A release is
- * checked again after the cache duration, but stays readable for longer, so that
+ * checked again after the check interval, but stays readable for longer, so that
  * the plugin list can be rendered from the cache alone.
  */
 class GitHubReleaseChecker
@@ -72,7 +72,7 @@ class GitHubReleaseChecker
 
         $response = $this->fetchFromGitHub("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
         if ($response === false) {
-            // No release (any more): that is an answer, so it lasts as long as a release does
+            // No release (any more): that is an answer, so it is asked again after the check interval
             $this->cache->set($cacheKey, ['checked_at' => time(), 'failed' => false, 'none' => true], $this->successTtl);
             return null;
         }

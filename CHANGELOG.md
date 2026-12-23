@@ -7,26 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Nothing yet
-
 ### Changed
 - **Breaking:** PHP 8.2 or later is required. Update PHP before updating the plugin. On older PHP versions the plugin shows no update badges and logs a message when the plugin list is opened
-
-### Deprecated
-- Nothing yet
-
-### Removed
-- Nothing yet
+- `LICENSE` contains the full GPL-2.0 text
+- GitHub is checked by osTicket cron (external cron or staff auto-cron), no longer while the plugin list loads. Badges appear after the first cron run. An external CLI cron refreshes them only if it runs as the web server user and shares its temp directory (not with systemd `PrivateTmp`); the staff auto-cron always does
+- A usable cache directory is required: without one no badges are shown
+- The setting "Cache Duration" is now "Check Interval"
 
 ### Fixed
 - Update badges show when the plugin list is opened through the admin navigation (PJAX)
 - Update badges no longer appear on other admin lists, such as help topics
 - A failing update check is logged and no longer breaks the plugin list
 - Invalid metadata in one plugin no longer hides the update badges of all other plugins
+- Plugins in repositories with a dot in their name are checked
+- Only plain `github.com` repository URLs are accepted; look-alike hosts and URLs with a query string or fragment are skipped
+- `1.0` and `1.0.0` count as the same version
+- Only one plugin instance can be added
 
 ### Security
-- Nothing yet
+- CI actions are pinned to commit SHAs, and Dependabot checks for updates
 
 ## [1.0.1] - 2026-12-22
 
@@ -43,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - add README, CHANGELOG and .releaseinclude
 
-## [0.1.0] - 2026-02-09
+## 0.1.0 - 2026-02-09
 
 ### Added
 - Initial release of Plugin Update Checker
@@ -66,5 +65,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No database modifications
 
 [Unreleased]: https://github.com/markus-michalski/osticket-plugin-update-check/compare/v1.0.1...HEAD
-[0.1.0]: https://github.com/markus-michalski/osticket-plugin-update-check/releases/tag/v0.1.0
 [1.0.1]: https://github.com/markus-michalski/osticket-plugin-update-check/releases/tag/v1.0.1
+[1.0.0]: https://github.com/markus-michalski/osticket-plugin-update-check/releases/tag/v1.0.0

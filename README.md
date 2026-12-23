@@ -25,6 +25,7 @@ Priority Icons (1)           1.0.3                 Enabled     2025-01-08
 - osTicket 1.18.x
 - PHP 8.2–8.4
 - PHP cURL extension
+- osTicket cron (external cron or staff auto-cron)
 
 ## Installation
 
@@ -37,7 +38,7 @@ Priority Icons (1)           1.0.3                 Enabled     2025-01-08
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| Cache Duration | 6 hours | How long to cache GitHub API responses |
+| Check Interval | 6 hours | How often osTicket cron checks GitHub for new releases |
 | GitHub Token | (empty) | Optional Personal Access Token for higher rate limits |
 
 ## Plugin Prerequisites

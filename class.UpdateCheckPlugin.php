@@ -2,12 +2,11 @@
 /**
  * Plugin Update Checker - Main Class
  *
- * Checks GitHub for available updates of installed plugins and shows
- * update badges in the plugin list using output buffer injection.
+ * Checks GitHub for available updates of installed plugins on osTicket cron and
+ * shows update badges in the plugin list using output buffer injection.
  *
  * @package    osTicket\Plugins\UpdateCheck
  * @author     Markus Michalski
- * @version    0.1.0
  * @license    GPL-2.0-or-later
  */
 
@@ -39,33 +38,42 @@ class UpdateCheckPlugin extends Plugin
     /** @var string */
     public $config_class = 'UpdateCheckConfig';
 
-    function isSingleton(): bool
+    /** Seconds one cron run may spend on GitHub requests */
+    private const REFRESH_BUDGET = 20;
+
+    private static bool $bootstrapped = false;
+
+    /** One instance holds the configuration, so osTicket must not offer another one. */
+    function isMultiInstance(): bool
     {
-        return true;
+        return false;
     }
 
     /**
+     * Creates that instance on install. osTicket ignores the result, so errors are logged.
      * No native return type, osTicket declares none.
      *
-     * @return array<string, string>|null Errors, or null on success
+     * @return bool
      */
     function enable()
     {
         $errors = [];
 
-        if ($this->isSingleton() && $this->getNumInstances() === 0) {
+        if ($this->getNumInstances() === 0) {
             $vars = [
                 'name' => $this->getName(),
                 'isactive' => 1,
                 'notes' => 'Auto-created singleton instance',
             ];
 
-            if (!$this->addInstance($vars, $errors)) {
-                return $errors;
+            // An instance whose settings could not be stored stays disabled
+            if (!$this->addInstance($vars, $errors) || $errors) {
+                error_log('[UpdateCheck] Creating the plugin instance failed: '
+                    . (implode(', ', $errors) ?: 'unknown reason'));
             }
         }
 
-        return null;
+        return true;
     }
 
     /**
@@ -73,11 +81,96 @@ class UpdateCheckPlugin extends Plugin
      */
     public function bootstrap(): void
     {
+        // osTicket calls this once per instance, and older installations may hold two
+        if (self::$bootstrapped) {
+            return;
+        }
+        self::$bootstrapped = true;
+
         try {
+            $this->registerRefresh();
             $this->registerInjection();
         } catch (\Throwable $e) {
             error_log('[UpdateCheck] Bootstrap failed: ' . $e->getMessage());
         }
+    }
+
+    /** External cron and the staff auto-cron both send the "cron" signal. */
+    private function registerRefresh(): void
+    {
+        if (!class_exists('Signal', false)) {
+            return;
+        }
+
+        // Taken now: osTicket drops the side loaded instance config after bootstrap
+        try {
+            $config = $this->getConfig();
+        } catch (\Throwable $e) {
+            $config = null;
+            // Only there, so that it is not logged on every page
+            if ($this->isPluginsPage()) {
+                error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+            }
+        }
+
+        Signal::connect('cron', function () use ($config): void {
+            $this->refreshReleases($config);
+        });
+    }
+
+    /** Never throws, and stays silent when it cannot run: cron calls it every few minutes. */
+    private function refreshReleases(?\PluginConfig $config): void
+    {
+        try {
+            if (PHP_VERSION_ID < 80200 || !class_exists(PluginUpdateCollector::class)) {
+                return;
+            }
+
+            // A CLI cron may run as another user, so only a web request creates the directory
+            $cache = $this->createCache();
+            if (!$cache->isUsable(!(new PluginPageRequest($_SERVER))->isCommandLine(PHP_SAPI))) {
+                return;
+            }
+
+            $cache->withLock(function () use ($cache, $config): void {
+                $this->createCollector($cache, $config)->refresh(microtime(true) + self::REFRESH_BUDGET);
+            });
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Refreshing the release data failed: ' . $e->getMessage());
+        }
+    }
+
+    private function createCache(): FileCache
+    {
+        return new FileCache(sys_get_temp_dir() . '/osticket-update-check-' . substr(hash('sha256', __DIR__), 0, 16));
+    }
+
+    private function createCollector(FileCache $cache, ?\PluginConfig $config): PluginUpdateCollector
+    {
+        $cacheTtl = 6;
+        $githubToken = '';
+
+        try {
+            if ($config) {
+                $cacheTtl = max(1, (int) ($config->get('cache_ttl') ?: 6));
+                $githubToken = trim((string) ($config->get('github_token') ?: ''));
+            }
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+        }
+
+        return new PluginUpdateCollector(
+            new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken, null, $this->pluginVersion())
+        );
+    }
+
+    /** plugin.php is the only place that states the version. */
+    private function pluginVersion(): string
+    {
+        $info = is_file(__DIR__ . '/plugin.php') ? include __DIR__ . '/plugin.php' : null;
+        $version = is_array($info) ? ($info['version'] ?? null) : null;
+
+        return is_string($version) ? $version : 'dev';
     }
 
     private function registerInjection(): void
@@ -100,37 +193,30 @@ class UpdateCheckPlugin extends Plugin
             return;
         }
 
-        // Read config
-        $cacheTtl = 6;
-        $githubToken = '';
-
-        try {
-            $config = $this->getInstanceConfig();
-            if ($config) {
-                $cacheTtl = max(1, (int) ($config->get('cache_ttl') ?: 6));
-                $githubToken = trim((string) ($config->get('github_token') ?: ''));
-            }
-        } catch (\Throwable $e) {
-            $this->logConfigError($e);
-        }
-
-        // Build services
-        $cache = new FileCache(
-            sys_get_temp_dir() . '/osticket-update-check-' . substr(hash('sha256', __DIR__), 0, 16)
-        );
-        $checker = new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken);
-        $collector = new PluginUpdateCollector($checker);
-
         $injection = new PluginListInjection(
             new AssetInjector(__DIR__),
             fn (): bool => $this->isAdminRequest(),
-            fn (): array => $collector->collectUpdates(),
+            fn (): array => $this->collectCachedUpdates(),
             $request->isPjax()
         );
 
         // Keep these last: an error after ob_start() would leave the buffer behind
         ob_start([$injection, 'filter']);
         register_shutdown_function([$injection, 'collect']);
+    }
+
+    /** @return array<int, array{current: string, latest: string, url: string}> */
+    private function collectCachedUpdates(): array
+    {
+        $cache = $this->createCache();
+        // Creating it here lets a CLI cron of the same user and temp directory fill it
+        if (!$cache->isUsable(true)) {
+            error_log('[UpdateCheck] Cache directory is unusable, no update badges are shown');
+            return [];
+        }
+
+        // No configuration: reading the cache needs neither interval nor token
+        return $this->createCollector($cache, null)->collectUpdates();
     }
 
     private function isAdminRequest(): bool
@@ -145,26 +231,5 @@ class UpdateCheckPlugin extends Plugin
         $script = $_SERVER['SCRIPT_NAME'] ?? '';
 
         return is_string($script) && basename($script) === 'plugins.php';
-    }
-
-    private function logConfigError(\Throwable $e): void
-    {
-        error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
-    }
-
-    /**
-     * Get config from active plugin instance (not the base config with defaults only).
-     */
-    private function getInstanceConfig(): ?\PluginConfig
-    {
-        try {
-            foreach ($this->getActiveInstances() as $instance) {
-                return $instance->getConfig();
-            }
-        } catch (\Throwable $e) {
-            $this->logConfigError($e);
-        }
-
-        return $this->getConfig();
     }
 }

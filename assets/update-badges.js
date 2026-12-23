@@ -6,7 +6,6 @@
  *
  * @package    osTicket\Plugins\UpdateCheck
  * @author     Markus Michalski
- * @version    0.1.0
  */
 
 (function (window, document) {

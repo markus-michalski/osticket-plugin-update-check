@@ -9,7 +9,7 @@ namespace Mmd\UpdateCheck;
  */
 class CurlHttpClient implements HttpClient
 {
-    private const TIMEOUT = 5;
+    public const TIMEOUT = 5;
 
     public function get(string $url, array $headers): ?array
     {

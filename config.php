@@ -6,7 +6,6 @@
  *
  * @package    osTicket\Plugins\UpdateCheck
  * @author     Markus Michalski
- * @version    0.1.0
  * @license    GPL-2.0-or-later
  */
 
@@ -22,9 +21,9 @@ class UpdateCheckConfig extends PluginConfig
     {
         return [
             'cache_ttl' => new TextboxField([
-                'label'   => __('Cache Duration (hours)'),
+                'label'   => __('Check Interval (hours)'),
                 'default' => '6',
-                'hint'    => __('How long to cache GitHub API responses (default: 6 hours)'),
+                'hint'    => __('How often osTicket cron checks GitHub for new releases, in hours (default: 6)'),
                 'size'    => 5,
                 'maxlength' => 4,
             ]),

@@ -38,4 +38,19 @@ class PluginPageRequestTest extends TestCase
         ];
         yield 'PJAX header only' => [['HTTP_X_PJAX' => 'true'], true, false];
     }
+
+    /** A cron started by hand or by crontab, whichever PHP binary it uses. */
+    #[Test]
+    public function tellsACommandLineRunFromAWebRequest(): void
+    {
+        $web = new PluginPageRequest(['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'example.org']);
+
+        $this->assertTrue((new PluginPageRequest([]))->isCommandLine('cli'));
+        $this->assertTrue((new PluginPageRequest([]))->isCommandLine('cgi-fcgi'));
+        // The environment of a crontab may carry web variables
+        $this->assertTrue($web->isCommandLine('cli'));
+        $this->assertFalse($web->isCommandLine('cgi-fcgi'));
+        $this->assertFalse($web->isCommandLine('fpm-fcgi'));
+        $this->assertFalse($web->isCommandLine('cli-server'));
+    }
 }

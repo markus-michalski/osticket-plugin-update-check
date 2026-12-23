@@ -119,6 +119,34 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $this->assertEqualsWithDelta(time() + 3 * 3600, $entry['expires_at'], 30);
     }
 
+    /** @param array{?array<string, string>, list<array<string, mixed>>} $expected */
+    #[Test]
+    #[DataProvider('singletonSetups')]
+    public function enableCreatesTheSingletonInstanceOnlyOnce(string $setup, array $expected): void
+    {
+        [$output] = $this->runBootstrap(
+            $setup,
+            '/scp/tickets.php',
+            [],
+            'echo json_encode([(new UpdateCheckPlugin())->enable(), Plugin::$addedInstances]);'
+        );
+
+        $this->assertSame($expected, json_decode(implode("\n", $output), true));
+    }
+
+    /** @return iterable<string, array{string, array{?array<string, string>, list<array<string, mixed>>}}> */
+    public static function singletonSetups(): iterable
+    {
+        $vars = ['name' => '', 'isactive' => 1, 'notes' => 'Auto-created singleton instance'];
+
+        yield 'no instance yet' => ['', [null, [$vars]]];
+        yield 'instance exists' => ['Plugin::$instances = [new PluginInstance()];', [null, []]];
+        yield 'creation fails' => [
+            'Plugin::$addInstanceError = "not saved";',
+            [['err' => 'not saved'], [$vars]],
+        ];
+    }
+
     #[Test]
     public function leavesNoBufferBehindWhenAServiceIsMissing(): void
     {

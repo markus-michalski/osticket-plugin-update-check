@@ -16,6 +16,11 @@ if (!class_exists('Plugin', false)) {
         /** @var list<PluginInstance> */
         public static array $instances = [];
 
+        /** @var list<array<string, mixed>> Arguments of the addInstance() calls */
+        public static array $addedInstances = [];
+
+        public static ?string $addInstanceError = null;
+
         public function __construct(
             private int $id = 0,
             private string $installPath = '',
@@ -42,7 +47,15 @@ if (!class_exists('Plugin', false)) {
          */
         public function addInstance(array $vars, array &$errors): PluginInstance|false
         {
-            return false;
+            self::$addedInstances[] = $vars;
+
+            if (self::$addInstanceError !== null) {
+                $errors['err'] = self::$addInstanceError;
+
+                return false;
+            }
+
+            return new PluginInstance();
         }
 
         public function getName(): string

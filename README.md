@@ -23,14 +23,14 @@ Priority Icons (1)           1.0.3                 Enabled     2025-01-08
 ## Requirements
 
 - osTicket 1.18.x
-- PHP 8.2+
+- PHP 8.2–8.4
 - PHP cURL extension
 
 ## Installation
 
 1. Download the [latest release](https://github.com/markus-michalski/osticket-plugin-update-check/releases)
 2. Extract to `include/plugins/update-check/`
-3. Run `composer install --no-dev`
+3. Only for a git checkout: run `composer install --no-dev` (the release ZIP already contains `vendor/`)
 4. Enable in Admin Panel > Manage > Plugins
 
 ## Configuration

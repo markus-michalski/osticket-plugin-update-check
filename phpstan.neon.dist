@@ -1,8 +1,23 @@
 parameters:
     level: 8
     paths:
+        - class.UpdateCheckPlugin.php
+        - config.php
         - src
     # osTicket core is not a dependency; these files declare the symbols the plugin uses
     scanFiles:
         - tests/Stubs/OsTicketStubs.php
         - tests/Stubs/OsTicketConstants.php
+    ignoreErrors:
+        # INCLUDE_DIR points into osTicket core, which is not installed here
+        -
+            identifier: requireOnce.fileNotFound
+            paths:
+                - class.UpdateCheckPlugin.php
+                - config.php
+        # composer.json requires PHP 8.2, but osTicket also loads this file on older versions
+        -
+            identifiers:
+                - greaterOrEqual.alwaysTrue
+                - smaller.alwaysFalse
+            path: class.UpdateCheckPlugin.php

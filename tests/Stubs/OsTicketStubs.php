@@ -13,6 +13,9 @@ if (!class_exists('Plugin', false)) {
 
         public static string $failingConfigMethod = '';
 
+        /** @var list<PluginInstance> */
+        public static array $instances = [];
+
         public function __construct(
             private int $id = 0,
             private string $installPath = '',
@@ -20,12 +23,31 @@ if (!class_exists('Plugin', false)) {
         ) {
         }
 
-        /** @return list<object> */
-        public function getActiveInstances(): array
+        /** @return iterable<PluginInstance> */
+        public function getActiveInstances(): iterable
         {
             $this->failIfConfigured(__FUNCTION__);
 
-            return [];
+            return self::$instances;
+        }
+
+        public function getNumInstances(): int
+        {
+            return count(self::$instances);
+        }
+
+        /**
+         * @param array<string, mixed> $vars
+         * @param array<string, string> $errors
+         */
+        public function addInstance(array $vars, array &$errors): PluginInstance|false
+        {
+            return false;
+        }
+
+        public function getName(): string
+        {
+            return '';
         }
 
         public function getConfig(): ?PluginConfig
@@ -68,6 +90,65 @@ if (!class_exists('Plugin', false)) {
 if (!class_exists('PluginConfig', false)) {
     class PluginConfig
     {
+        /** @param array<string, mixed> $defaults */
+        public function __construct(private ?string $namespace = null, private array $defaults = [])
+        {
+        }
+
+        public function getNamespace(): ?string
+        {
+            return $this->namespace;
+        }
+
+        public function get(string $key, mixed $default = null): mixed
+        {
+            return $this->defaults[$key] ?? $default;
+        }
+
+        /** @return array<string, FormField> */
+        public function getOptions(): array
+        {
+            return [];
+        }
+    }
+}
+
+if (!class_exists('PluginInstance', false)) {
+    class PluginInstance
+    {
+        public function __construct(private ?PluginConfig $config = null)
+        {
+        }
+
+        public function getConfig(): ?PluginConfig
+        {
+            return $this->config;
+        }
+    }
+}
+
+if (!class_exists('FormField', false)) {
+    class FormField
+    {
+        /** @param array<string, mixed> $options */
+        public function __construct(public array $options = [])
+        {
+        }
+    }
+
+    class TextboxField extends FormField
+    {
+    }
+
+    class PasswordField extends TextboxField
+    {
+    }
+}
+
+if (!function_exists('__')) {
+    function __(string $msgid): string
+    {
+        return $msgid;
     }
 }
 

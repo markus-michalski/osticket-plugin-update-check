@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mmd\UpdateCheck\Tests;
 
+use Mmd\UpdateCheck\CurlHttpClient;
 use Mmd\UpdateCheck\FileCache;
 use Mmd\UpdateCheck\GitHubReleaseChecker;
 use Mmd\UpdateCheck\Tests\Stubs\FakeHttpClient;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(GitHubReleaseChecker::class)]
+#[UsesClass(CurlHttpClient::class)]
 #[UsesClass(FileCache::class)]
 class GitHubReleaseCheckerTest extends TestCase
 {
@@ -219,6 +221,7 @@ class GitHubReleaseCheckerTest extends TestCase
         $body = (string) json_encode(self::RELEASE);
 
         yield 'not found' => [['status' => 404, 'body' => $body], 404];
+        yield 'not modified' => [['status' => 304, 'body' => $body], 304];
         yield 'rate limit' => [['status' => 403, 'body' => $body], 403];
         yield 'transport failure' => [null, 0];
     }
@@ -246,6 +249,23 @@ class GitHubReleaseCheckerTest extends TestCase
         yield 'missing tag_name' => ['{"html_url":"https://github.com/user/repo"}'];
         yield 'empty tag_name' => ['{"tag_name":"","html_url":"https://github.com/user/repo"}'];
         yield 'non-string tag_name' => ['{"tag_name":2,"html_url":"https://github.com/user/repo"}'];
+    }
+
+    #[Test]
+    #[DataProvider('bodiesWithoutUsableHtmlUrl')]
+    public function returnsAnEmptyUrlWithoutUsableHtmlUrl(string $body): void
+    {
+        $http = new FakeHttpClient(['status' => 200, 'body' => $body]);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', $http);
+
+        $this->assertSame(['tag_name' => 'v2.0.0', 'html_url' => ''], $checker->getLatestRelease(self::URL));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function bodiesWithoutUsableHtmlUrl(): iterable
+    {
+        yield 'missing html_url' => ['{"tag_name":"v2.0.0"}'];
+        yield 'non-string html_url' => ['{"tag_name":"v2.0.0","html_url":["x"]}'];
     }
 
     #[Test]
@@ -280,14 +300,40 @@ class GitHubReleaseCheckerTest extends TestCase
     }
 
     #[Test]
-    public function ignoresCachedEntryWithUnexpectedShape(): void
+    #[DataProvider('unexpectedCacheEntries')]
+    public function ignoresCachedEntryWithUnexpectedShape(mixed $entry): void
     {
-        $this->cache->set(self::CACHE_KEY, 'garbage', 3600);
+        $this->cache->set(self::CACHE_KEY, $entry, 3600);
         $http = $this->respond(200, self::RELEASE);
         $checker = new GitHubReleaseChecker($this->cache, 7200, '', $http);
 
         $this->assertSame(self::RELEASE, $checker->getLatestRelease(self::URL));
         $this->assertCount(1, $http->requests);
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function unexpectedCacheEntries(): iterable
+    {
+        yield 'string' => ['garbage'];
+        yield 'empty array' => [[]];
+        yield 'missing html_url' => [['tag_name' => 'v2.0.0']];
+        yield 'non-string tag_name' => [['tag_name' => 2, 'html_url' => 'x']];
+    }
+
+    /** The unreachable proxy keeps the request local. */
+    #[Test]
+    public function usesCurlWithoutAnInjectedClient(): void
+    {
+        $previous = getenv('https_proxy');
+        putenv('https_proxy=http://127.0.0.1:1');
+
+        try {
+            $this->assertNull((new GitHubReleaseChecker($this->cache))->getLatestRelease(self::URL));
+        } finally {
+            putenv($previous === false ? 'https_proxy' : 'https_proxy=' . $previous);
+        }
+
+        $this->assertStringContainsString('GitHub API HTTP 0', $this->log());
     }
 
     /** Runs in its own PHP process, because functions can only be disabled at startup. */

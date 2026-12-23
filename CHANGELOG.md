@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- The minimum PHP version is now 8.2
+- **Breaking:** PHP 8.2 or later is required. Update PHP before updating the plugin. On older PHP versions the plugin shows no update badges and logs a message when the plugin list is opened
 
 ### Deprecated
 - Nothing yet

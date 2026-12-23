@@ -31,7 +31,6 @@ class CurlHttpClient implements HttpClient
 
         $body = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
         return is_string($body) ? ['status' => $status, 'body' => $body] : null;
     }

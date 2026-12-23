@@ -14,7 +14,7 @@ namespace Mmd\UpdateCheck;
 class GitHubReleaseChecker
 {
     private const ERROR_CACHE_TTL = 3600; // 1 hour for errors
-    private const DISPLAY_TTL = 604800; // 1 week without a successful check
+    private const DISPLAY_TTL = 604800; // 1 week beyond the time a check is due
     private const USER_AGENT = 'osTicket-Plugin-UpdateChecker/';
 
     private FileCache $cache;
@@ -71,6 +71,11 @@ class GitHubReleaseChecker
         }
 
         $response = $this->fetchFromGitHub("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
+        if ($response === false) {
+            // No release (any more): that is an answer, so it lasts as long as a release does
+            $this->cache->set($cacheKey, ['checked_at' => time(), 'failed' => false, 'none' => true], $this->successTtl);
+            return null;
+        }
         if ($response !== null && !is_string($response['html_url'] ?? null)) {
             $response['html_url'] = '';
         }
@@ -83,10 +88,16 @@ class GitHubReleaseChecker
         $this->cache->set(
             $cacheKey,
             $release + ['fetched_at' => time(), 'checked_at' => time(), 'failed' => false],
-            max(self::DISPLAY_TTL, $this->successTtl)
+            $this->displayTtl()
         );
 
         return $release;
+    }
+
+    /** How long a release stays readable after it was confirmed. */
+    private function displayTtl(): int
+    {
+        return $this->successTtl + self::DISPLAY_TTL;
     }
 
     /** @param array{0: string, 1: string} $parsed */
@@ -118,11 +129,14 @@ class GitHubReleaseChecker
         }
 
         $failed = ($entry['failed'] ?? false) === true;
-        if (!$failed && $this->releaseFrom($entry) === null) {
+        if (!$failed && ($entry['none'] ?? false) !== true && $this->releaseFrom($entry) === null) {
             return false;
         }
 
-        return time() - $entry['checked_at'] < ($failed ? self::ERROR_CACHE_TTL : $this->successTtl);
+        // A negative age means the clock ran ahead when the entry was written
+        $age = time() - $entry['checked_at'];
+
+        return $age >= 0 && $age < ($failed ? self::ERROR_CACHE_TTL : $this->successTtl);
     }
 
     /**
@@ -141,7 +155,7 @@ class GitHubReleaseChecker
             $fetchedAt = is_array($previous) && is_int($previous['fetched_at'] ?? null)
                 ? $previous['fetched_at']
                 : time();
-            $remaining = $fetchedAt + max(self::DISPLAY_TTL, $this->successTtl) - time();
+            $remaining = $fetchedAt + $this->displayTtl() - time();
 
             if ($remaining > 0) {
                 $this->cache->set($cacheKey, $release + ['fetched_at' => $fetchedAt] + $state, $remaining);
@@ -227,9 +241,10 @@ class GitHubReleaseChecker
     }
 
     /**
-     * @return array<string, mixed>|null Decoded JSON response or null on failure
+     * @return array<string, mixed>|false|null Decoded JSON response, false without a
+     *                                         release (404), null on failure
      */
-    private function fetchFromGitHub(string $apiUrl): ?array
+    private function fetchFromGitHub(string $apiUrl): array|false|null
     {
         if ($this->http === null) {
             return null;
@@ -246,6 +261,10 @@ class GitHubReleaseChecker
 
         $response = $this->http->get($apiUrl, $headers);
         $status = $response['status'] ?? 0;
+
+        if ($status === 404) {
+            return false;
+        }
 
         if ($response === null || $status !== 200) {
             $path = parse_url($apiUrl, PHP_URL_PATH) ?: $apiUrl;

@@ -21,7 +21,7 @@ class UpdateCheckConfig extends PluginConfig
     {
         return [
             'cache_ttl' => new TextboxField([
-                'label'   => __('Cache Duration (hours)'),
+                'label'   => __('Check Interval (hours)'),
                 'default' => '6',
                 'hint'    => __('How often osTicket cron checks GitHub for new releases, in hours (default: 6)'),
                 'size'    => 5,

@@ -207,6 +207,11 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             [$vars],
             "[UpdateCheck] Creating the plugin instance failed: not saved\n",
         ];
+        yield 'instance stays disabled' => [
+            'Plugin::$instanceUpdateError = "not enabled";',
+            [$vars],
+            "[UpdateCheck] Creating the plugin instance failed: not enabled\n",
+        ];
     }
 
     /** osTicket offers "Add New Instance" unless the plugin says it is not multi-instance. */
@@ -315,6 +320,102 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         return $this->runBootstrap('', $script, [], 'echo "page rendered, buffers: ", ob_get_level() - $level;');
     }
 
+    #[Test]
+    #[DataProvider('cacheDurations')]
+    public function cronAppliesTheCacheDuration(string $duration, int $age, bool $asks): void
+    {
+        $this->cacheRelease(['checked_at' => time() - $age, 'failed' => false]);
+        $setup = $this->fakeClient()
+            . ' Plugin::$config = new PluginConfig("plugin.1.instance.1",'
+            . ' ["cache_ttl" => ' . var_export($duration, true) . ']);';
+
+        [, $log] = $this->runBootstrap($setup, '/scp/autocron.php', [], self::CRON);
+
+        $this->assertSame('', $log);
+        $this->assertSame($asks, is_file($this->dir . '/headers.txt'));
+    }
+
+    /** @return iterable<string, array{string, int, bool}> */
+    public static function cacheDurations(): iterable
+    {
+        yield 'not yet due' => ['3', 2 * 3600, false];
+        yield 'due' => ['3', 4 * 3600, true];
+        yield 'below the minimum of one hour' => ['-1', 600, false];
+    }
+
+    #[Test]
+    public function cronNeverThrows(): void
+    {
+        mkdir($this->cacheDir(), 0700);
+        $setup = $this->fakeClient() . ' PluginManager::$failure = "plugin table gone";';
+
+        [$output, $log] = $this->runBootstrap($setup, '/scp/autocron.php', [], self::CRON . ' echo "done";');
+
+        $this->assertSame(['done'], $output);
+        $this->assertStringContainsString('[UpdateCheck] Refreshing the release data failed: plugin table gone', $log);
+    }
+
+    #[Test]
+    public function cronSkipsWhileAnotherRunHoldsTheLock(): void
+    {
+        mkdir($this->cacheDir(), 0700);
+        $lock = fopen($this->cacheDir() . '/refresh.lock', 'c');
+        $this->assertNotFalse($lock);
+        $this->assertTrue(flock($lock, LOCK_EX));
+
+        [, $log] = $this->runBootstrap($this->fakeClient(), '/scp/autocron.php', [], self::CRON);
+        fclose($lock);
+
+        $this->assertSame('', $log);
+        $this->assertFileDoesNotExist($this->dir . '/headers.txt');
+    }
+
+    /** The overall time limit of one cron run. */
+    #[Test]
+    public function cronHasTwentySecondsForItsRequests(): void
+    {
+        [$output] = $this->runBootstrap(
+            '',
+            '/scp/tickets.php',
+            [],
+            'echo (new ReflectionClassConstant("UpdateCheckPlugin", "REFRESH_BUDGET"))->getValue();'
+        );
+
+        $this->assertSame(['20'], $output);
+    }
+
+    /** The staff auto-cron runs inside the web server, which may create the directory. */
+    #[Test]
+    public function webCronCreatesTheCacheDirectory(): void
+    {
+        $this->writeScript($this->fakeClient(), '/scp/autocron.php', [], self::CRON);
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertNotFalse($socket);
+        $address = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+        $null = ['file', '/dev/null', 'w'];
+        $server = proc_open(
+            [PHP_BINARY, '-d', 'sys_temp_dir=' . $this->dir . '/tmp', '-S', $address, $this->dir . '/run.php'],
+            [['file', '/dev/null', 'r'], $null, $null],
+            $pipes
+        );
+        $this->assertNotFalse($server);
+
+        try {
+            $deadline = microtime(true) + 5;
+            do {
+                $response = @file_get_contents('http://' . $address . '/');
+                usleep(20000);
+            } while ($response === false && microtime(true) < $deadline);
+        } finally {
+            proc_terminate($server);
+            proc_close($server);
+        }
+
+        $this->assertFileExists($this->cacheDir() . '/github_release_owner_repo.json');
+        $this->assertSame(0700, fileperms($this->cacheDir()) & 0777);
+    }
+
     /** Replaces the default client, so that no request goes to GitHub. */
     private function fakeClient(): string
     {
@@ -328,14 +429,18 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             . ' require ' . var_export($this->dir . '/client.php', true) . ';';
     }
 
-    /** Puts a newer release into the cache, so that no request goes to GitHub. */
-    private function cacheRelease(): void
+    /**
+     * Puts a newer release into the cache, so that no request goes to GitHub.
+     *
+     * @param array<string, mixed> $state
+     */
+    private function cacheRelease(array $state = []): void
     {
         $cache = $this->cacheDir();
         mkdir($cache, 0700);
         file_put_contents($cache . '/github_release_owner_repo.json', (string) json_encode([
             'expires_at' => time() + 600,
-            'data' => ['tag_name' => 'v2.0.0', 'html_url' => 'https://github.com/owner/repo'],
+            'data' => ['tag_name' => 'v2.0.0', 'html_url' => 'https://github.com/owner/repo'] + $state,
         ]));
     }
 
@@ -350,19 +455,7 @@ class UpdateCheckPluginBootstrapTest extends TestCase
      */
     private function runBootstrap(string $autoloader, string $script, array $server, string $page): array
     {
-        file_put_contents($this->dir . '/run.php', '<?php'
-            . ' define("INCLUDE_DIR", "/osticket/include/");'
-            . ' require ' . var_export(__DIR__ . '/Stubs/OsTicketStubs.php', true) . ';'
-            . $autoloader
-            . ' require ' . var_export($this->dir . '/class.UpdateCheckPlugin.php', true) . ';'
-            . ' PluginManager::$installed = ["plugins/a" => new Plugin(7, "plugins/a", "1.0.0")];'
-            . ' PluginManager::$info = [INCLUDE_DIR . "plugins/a" => ["url" => "https://github.com/owner/repo"]];'
-            . ' $thisstaff = new class { public function getId() { return 1; }'
-            . ' public function isValid() { return true; } public function isAdmin() { return true; } };'
-            . ' $_SERVER = array_merge($_SERVER, ' . var_export($server + ['SCRIPT_NAME' => $script], true) . ');'
-            . ' $level = ob_get_level();'
-            . ' (new UpdateCheckPlugin())->bootstrap();'
-            . $page);
+        $this->writeScript($autoloader, $script, $server, $page);
 
         exec(sprintf(
             '%s -d display_errors=0 -d log_errors=1 -d error_log=%s -d sys_temp_dir=%s %s',
@@ -376,6 +469,24 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $log = $this->dir . '/error.log';
 
         return [$output, is_file($log) ? (string) file_get_contents($log) : ''];
+    }
+
+    /** @param array<string, string> $server */
+    private function writeScript(string $autoloader, string $script, array $server, string $page): void
+    {
+        file_put_contents($this->dir . '/run.php', '<?php'
+            . ' define("INCLUDE_DIR", "/osticket/include/");'
+            . ' require ' . var_export(__DIR__ . '/Stubs/OsTicketStubs.php', true) . ';'
+            . $autoloader
+            . ' require ' . var_export($this->dir . '/class.UpdateCheckPlugin.php', true) . ';'
+            . ' PluginManager::$installed = ["plugins/a" => new Plugin(7, "plugins/a", "1.0.0")];'
+            . ' PluginManager::$info = [INCLUDE_DIR . "plugins/a" => ["url" => "https://github.com/owner/repo"]];'
+            . ' $thisstaff = new class { public function getId() { return 1; }'
+            . ' public function isValid() { return true; } public function isAdmin() { return true; } };'
+            . ' $_SERVER = array_merge($_SERVER, ' . var_export($server + ['SCRIPT_NAME' => $script], true) . ');'
+            . ' $level = ob_get_level();'
+            . ' (new UpdateCheckPlugin())->bootstrap();'
+            . $page);
     }
 
     private function remove(string $dir): void

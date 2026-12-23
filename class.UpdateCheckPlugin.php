@@ -66,8 +66,10 @@ class UpdateCheckPlugin extends Plugin
                 'notes' => 'Auto-created singleton instance',
             ];
 
-            if (!$this->addInstance($vars, $errors)) {
-                error_log('[UpdateCheck] Creating the plugin instance failed: ' . implode(', ', $errors));
+            // An instance whose settings could not be stored stays disabled
+            if (!$this->addInstance($vars, $errors) || $errors) {
+                error_log('[UpdateCheck] Creating the plugin instance failed: '
+                    . (implode(', ', $errors) ?: 'unknown reason'));
             }
         }
 
@@ -103,8 +105,12 @@ class UpdateCheckPlugin extends Plugin
         // Taken now: osTicket drops the side loaded instance config after bootstrap
         try {
             $config = $this->getConfig();
-        } catch (\Throwable) {
-            $config = null; // Logged when the plugin list is opened
+        } catch (\Throwable $e) {
+            $config = null;
+            // Only there, so that it is not logged on every page
+            if ($this->isPluginsPage()) {
+                error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+            }
         }
 
         Signal::connect('cron', function () use ($config): void {
@@ -122,7 +128,7 @@ class UpdateCheckPlugin extends Plugin
 
             // A CLI cron may run as another user, so only a web request creates the directory
             $cache = $this->createCache();
-            if (!$cache->isUsable(PHP_SAPI !== 'cli')) {
+            if (!$cache->isUsable(!(new PluginPageRequest($_SERVER))->isCommandLine(PHP_SAPI))) {
                 return;
             }
 
@@ -203,20 +209,14 @@ class UpdateCheckPlugin extends Plugin
     private function collectCachedUpdates(): array
     {
         $cache = $this->createCache();
-        // Creating it here lets a CLI cron of the same user fill it
+        // Creating it here lets a CLI cron of the same user and temp directory fill it
         if (!$cache->isUsable(true)) {
             error_log('[UpdateCheck] Cache directory is unusable, no update badges are shown');
             return [];
         }
 
-        try {
-            $config = $this->getConfig();
-        } catch (\Throwable $e) {
-            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
-            $config = null;
-        }
-
-        return $this->createCollector($cache, $config)->collectUpdates();
+        // No configuration: reading the cache needs neither interval nor token
+        return $this->createCollector($cache, null)->collectUpdates();
     }
 
     private function isAdminRequest(): bool

@@ -58,18 +58,26 @@ class PluginUpdateCollector
      */
     public function refresh(float $deadline): void
     {
-        foreach ($this->installedPlugins() as $plugin) {
+        foreach ($this->installedPlugins() as $path => $plugin) {
             if (($this->clock)() + CurlHttpClient::TIMEOUT > $deadline) {
                 return;
             }
 
             try {
                 $url = $this->githubUrl($plugin);
-                if ($url !== null) {
-                    $this->checker->getLatestRelease($url);
-                }
             } catch (\Throwable) {
-                // Logged by collectUpdates(); cron runs too often to log it here
+                // Broken metadata: logged by collectUpdates(), cron runs too often for that
+                continue;
+            }
+
+            if ($url === null) {
+                continue;
+            }
+
+            try {
+                $this->checker->getLatestRelease($url);
+            } catch (\Throwable $e) {
+                error_log(sprintf('[UpdateCheck] Refreshing %s failed: %s', $path, $e->getMessage()));
             }
         }
     }

@@ -28,14 +28,14 @@ composer install
 ```
 plugin.php                          # Plugin metadata
 class.UpdateCheckPlugin.php         # Main plugin class
-config.php                          # Configuration (cache duration, GitHub token)
+config.php                          # Configuration (check interval, GitHub token)
 src/                                # Source code
 tests/                              # PHPUnit tests
 ```
 
 ### How It Works
 
-The plugin reads `plugin.php` metadata from all installed plugins, checks for a GitHub URL, and queries the GitHub Releases API for newer versions. Results are cached for the configured duration.
+On the osTicket `cron` signal the plugin reads the `plugin.php` metadata of all installed plugins and queries the GitHub Releases API for those with a GitHub URL. The plugin list renders from this cache only and never sends a request.
 
 ## Testing
 

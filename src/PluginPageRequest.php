@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Mmd\UpdateCheck;
 
 /**
- * Tells PJAX navigation and other AJAX requests apart.
+ * Tells PJAX navigation, other AJAX requests and command line runs apart.
  *
  * jQuery-pjax sends both X-PJAX and X-Requested-With, so a PJAX navigation
  * has to be told apart from a plain AJAX call.
@@ -26,6 +26,16 @@ class PluginPageRequest
     {
         return !$this->isPjax()
             && strtolower($this->value('HTTP_X_REQUESTED_WITH')) === 'xmlhttprequest';
+    }
+
+    /**
+     * The rule of osTicket::is_cli(), which also covers a php-cgi binary run by cron.
+     * The built-in web server ("cli-server") answers web requests.
+     */
+    public function isCommandLine(string $sapi): bool
+    {
+        return $sapi === 'cli'
+            || (!isset($this->server['REQUEST_METHOD']) && !isset($this->server['HTTP_HOST']));
     }
 
     private function value(string $name): string

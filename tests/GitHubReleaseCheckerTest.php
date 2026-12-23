@@ -250,6 +250,7 @@ class GitHubReleaseCheckerTest extends TestCase
         yield 'short release after pre-release' => ['1.0.0-beta', '1.0', true];
         yield 'release candidate after beta' => ['1.0-beta', '1.0.0-rc.1', true];
         yield 'only a prefix' => ['v', '1.0.0', false];
+        yield 'tag without a leading number' => ['1.0.0', 'release-2.0', false];
     }
 
     // =========================================================================
@@ -281,7 +282,7 @@ class GitHubReleaseCheckerTest extends TestCase
         $this->assertSame(self::RELEASE, $checker->getLatestRelease(self::URL));
 
         $this->assertSame([self::API_URL], array_column($http->requests, 'url'));
-        $this->assertCacheTtl(7 * 86400);
+        $this->assertCacheTtl(7200 + 7 * 86400);
         $this->assertSame('', $this->log());
     }
 
@@ -310,7 +311,6 @@ class GitHubReleaseCheckerTest extends TestCase
     {
         $body = (string) json_encode(self::RELEASE);
 
-        yield 'not found' => [['status' => 404, 'body' => $body], 404];
         yield 'not modified' => [['status' => 304, 'body' => $body], 304];
         yield 'rate limit' => [['status' => 403, 'body' => $body], 403];
         yield 'transport failure' => [null, 0];
@@ -460,11 +460,95 @@ class GitHubReleaseCheckerTest extends TestCase
     #[Test]
     public function dropsAKnownReleaseThatCannotBeConfirmedForAWeek(): void
     {
-        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 7 * 86400 + 1), 3600);
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 7 * 86400 + 7201), 3600);
         $checker = new GitHubReleaseChecker($this->cache, 7200, '', new FakeHttpClient(null));
 
         $this->assertNull($checker->getLatestRelease(self::URL));
         $this->assertNull($checker->getCachedRelease(self::URL));
+    }
+
+    /** A plugin without releases is normal, so cron must not log it over and over. */
+    #[Test]
+    public function remembersThatThereIsNoReleaseWithoutLogging(): void
+    {
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 7201), 3600);
+        $http = new FakeHttpClient(['status' => 404, 'body' => '']);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', $http);
+
+        // A withdrawn release takes its badge with it
+        $this->assertNull($checker->getLatestRelease(self::URL));
+        $this->assertNull($checker->getCachedRelease(self::URL));
+        $this->assertNull($checker->getLatestRelease(self::URL));
+
+        $this->assertCount(1, $http->requests);
+        $this->assertCacheTtl(7200);
+        $this->assertSame('', $this->log());
+    }
+
+    /** @param array<string, mixed> $entry */
+    #[Test]
+    #[DataProvider('cachedEntries')]
+    public function asksGitHubOnlyWhenACheckIsDue(array $entry, int $requests): void
+    {
+        $this->cache->set(self::CACHE_KEY, $entry, 3600);
+        $http = $this->respond(200, self::RELEASE);
+
+        (new GitHubReleaseChecker($this->cache, 21600, '', $http))->getLatestRelease(self::URL);
+
+        $this->assertCount($requests, $http->requests);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, int}> */
+    public static function cachedEntries(): iterable
+    {
+        $release = ['tag_name' => 'v1.5.0', 'html_url' => ''];
+        $failed = $release + ['failed' => true];
+
+        yield 'failure an hour ago' => [$failed + ['checked_at' => time() - 3601], 1];
+        yield 'recent failure' => [$failed + ['checked_at' => time() - 3500], 0];
+        yield 'success an hour ago' => [$release + ['checked_at' => time() - 3601, 'failed' => false], 0];
+        yield 'checked in the future' => [$release + ['checked_at' => time() + 86400, 'failed' => false], 1];
+    }
+
+    #[Test]
+    public function keepsAReleaseOnlyForTheRestOfItsLifetime(): void
+    {
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 6 * 86400), 3600);
+
+        (new GitHubReleaseChecker($this->cache, 21600, '', new FakeHttpClient(null)))->getLatestRelease(self::URL);
+
+        $this->assertCacheTtl(86400 + 21600);
+    }
+
+    #[Test]
+    #[DataProvider('longCacheDurations')]
+    public function keepsAReleaseBeyondALongCacheDuration(int $duration): void
+    {
+        (new GitHubReleaseChecker($this->cache, $duration, '', $this->respond(200, self::RELEASE)))
+            ->getLatestRelease(self::URL);
+        $this->assertCacheTtl($duration + 7 * 86400);
+
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', $duration + 1), 3600);
+        $checker = new GitHubReleaseChecker($this->cache, $duration, '', new FakeHttpClient(null));
+
+        $this->assertSame('v1.5.0', $checker->getLatestRelease(self::URL)['tag_name'] ?? null);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function longCacheDurations(): iterable
+    {
+        yield 'one week' => [168 * 3600];
+        yield 'thirty days' => [30 * 86400];
+    }
+
+    #[Test]
+    public function keepsAnEntryOfVersionOneZeroOneWhenTheFirstRefreshFails(): void
+    {
+        $this->cache->set(self::CACHE_KEY, self::RELEASE, 3600);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', new FakeHttpClient(null));
+
+        $this->assertSame(self::RELEASE, $checker->getLatestRelease(self::URL));
+        $this->assertSame(self::RELEASE, $checker->getCachedRelease(self::URL));
     }
 
     /** @return array<string, mixed> */

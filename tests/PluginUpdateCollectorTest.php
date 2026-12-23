@@ -6,6 +6,7 @@ namespace Mmd\UpdateCheck\Tests;
 
 use Mmd\UpdateCheck\FileCache;
 use Mmd\UpdateCheck\GitHubReleaseChecker;
+use Mmd\UpdateCheck\HttpClient;
 use Mmd\UpdateCheck\PluginUpdateCollector;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -194,6 +195,69 @@ class PluginUpdateCollectorTest extends TestCase
 
         // Every check takes 8 seconds: at 16 a request of up to 5 no longer fits into 20
         $this->assertSame([self::URL, 'https://github.com/owner/second'], $this->refresh(20.0, 8.0));
+    }
+
+    #[Test]
+    public function refreshLogsAFailingReleaseCheckAndGoesOn(): void
+    {
+        $this->install(1, 'first', '1.0.0', ['url' => self::URL]);
+        $this->install(2, 'second', '1.0.0', ['url' => 'https://github.com/owner/second']);
+
+        $real = new GitHubReleaseChecker(new FileCache(sys_get_temp_dir()));
+        $checker = $this->createMock(GitHubReleaseChecker::class);
+        $checker->method('isGitHubUrl')->willReturnCallback($real->isGitHubUrl(...));
+        $checker->expects($this->exactly(2))->method('getLatestRelease')
+            ->willThrowException(new \RuntimeException('client broke'));
+
+        (new PluginUpdateCollector($checker))->refresh(microtime(true) + 20);
+
+        $this->assertStringContainsString('[UpdateCheck] Refreshing plugins/first failed: client broke', $this->log());
+        $this->assertStringContainsString('plugins/second', $this->log());
+    }
+
+    /** What one run has no time for, the next one checks. */
+    #[Test]
+    public function refreshContinuesInTheNextRun(): void
+    {
+        $this->install(1, 'first', '1.0.0', ['url' => self::URL]);
+        $this->install(2, 'second', '1.0.0', ['url' => 'https://github.com/owner/second']);
+        $this->install(3, 'third', '1.0.0', ['url' => 'https://github.com/owner/third']);
+
+        $now = 0.0;
+        $http = new class ($now) implements HttpClient {
+            /** @var list<string> */
+            public array $urls = [];
+
+            public function __construct(private float &$now)
+            {
+            }
+
+            public function get(string $url, array $headers): ?array
+            {
+                $this->urls[] = basename(dirname($url, 2));
+                $this->now += 8;
+
+                return ['status' => 200, 'body' => '{"tag_name":"v2.0.0"}'];
+            }
+        };
+        $directory = sys_get_temp_dir() . '/osticket-update-check-test-' . bin2hex(random_bytes(6));
+        $cache = new FileCache($directory);
+        $collector = new PluginUpdateCollector(
+            new GitHubReleaseChecker($cache, 7200, '', $http),
+            function () use (&$now): float {
+                return $now;
+            }
+        );
+
+        $collector->refresh($now + 20);
+        $first = $http->urls;
+        $http->urls = [];
+        $collector->refresh($now + 20);
+
+        $cache->clear();
+        rmdir($directory);
+        $this->assertSame(['repo', 'second'], $first);
+        $this->assertSame(['third'], $http->urls);
     }
 
     /** @return list<string> URLs that were checked */

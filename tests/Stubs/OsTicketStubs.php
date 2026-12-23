@@ -22,6 +22,9 @@ if (!class_exists('Plugin', false)) {
 
         public static ?string $addInstanceError = null;
 
+        /** osTicket returns the instance even when storing its settings failed */
+        public static ?string $instanceUpdateError = null;
+
         public function __construct(
             private int $id = 0,
             private string $installPath = '',
@@ -51,6 +54,10 @@ if (!class_exists('Plugin', false)) {
                 $errors['err'] = self::$addInstanceError;
 
                 return false;
+            }
+
+            if (self::$instanceUpdateError !== null) {
+                $errors['err'] = self::$instanceUpdateError;
             }
 
             return new PluginInstance();
@@ -179,9 +186,15 @@ if (!class_exists('PluginManager', false)) {
         /** @var array<string, mixed> Metadata by full path; a Throwable is thrown */
         public static array $info = [];
 
+        public static ?string $failure = null;
+
         /** @return array<string, mixed> */
         public static function allInstalled(): array
         {
+            if (self::$failure !== null) {
+                throw new \RuntimeException(self::$failure);
+            }
+
             return self::$installed;
         }
 

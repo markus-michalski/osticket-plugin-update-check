@@ -7,7 +7,6 @@
  *
  * @package    osTicket\Plugins\UpdateCheck
  * @author     Markus Michalski
- * @version    0.1.0
  * @license    GPL-2.0-or-later
  */
 
@@ -154,7 +153,18 @@ class UpdateCheckPlugin extends Plugin
             error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
         }
 
-        return new PluginUpdateCollector(new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken));
+        return new PluginUpdateCollector(
+            new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken, null, $this->pluginVersion())
+        );
+    }
+
+    /** plugin.php is the only place that states the version. */
+    private function pluginVersion(): string
+    {
+        $info = is_file(__DIR__ . '/plugin.php') ? include __DIR__ . '/plugin.php' : null;
+        $version = is_array($info) ? ($info['version'] ?? null) : null;
+
+        return is_string($version) ? $version : 'dev';
     }
 
     private function registerInjection(): void

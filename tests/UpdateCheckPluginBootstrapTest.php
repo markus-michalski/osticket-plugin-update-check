@@ -112,6 +112,21 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         $this->assertEqualsWithDelta(time(), $entry['data']['checked_at'], 30);
     }
 
+    /** plugin.php is the only place that states the version. */
+    #[Test]
+    public function identifiesItselfWithTheVersionFromThePluginMetadata(): void
+    {
+        mkdir($this->cacheDir(), 0700);
+        file_put_contents($this->dir . '/plugin.php', '<?php return ["version" => "9.8.7"];');
+
+        $this->runBootstrap($this->fakeClient(), '/scp/autocron.php', [], self::CRON);
+
+        $this->assertStringContainsString(
+            "User-Agent: osTicket-Plugin-UpdateChecker/9.8.7",
+            (string) file_get_contents($this->dir . '/headers.txt')
+        );
+    }
+
     /** A CLI cron may run as another user, whose directory the web server could not use. */
     #[Test]
     public function cliCronNeverCreatesTheCacheDirectory(): void

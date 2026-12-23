@@ -15,19 +15,22 @@ class GitHubReleaseChecker
 {
     private const ERROR_CACHE_TTL = 3600; // 1 hour for errors
     private const DISPLAY_TTL = 604800; // 1 week without a successful check
-    private const USER_AGENT = 'osTicket-Plugin-UpdateChecker/0.1';
+    private const USER_AGENT = 'osTicket-Plugin-UpdateChecker/';
 
     private FileCache $cache;
     private int $successTtl;
     private string $githubToken;
     private ?HttpClient $http;
+    private string $version;
 
     public function __construct(
         FileCache $cache,
         int $successTtl = 21600,
         string $githubToken = '',
-        ?HttpClient $http = null
+        ?HttpClient $http = null,
+        string $version = 'dev'
     ) {
+        $this->version = $version;
         $this->cache = $cache;
         $this->successTtl = $successTtl;
         $this->githubToken = $githubToken;
@@ -234,7 +237,7 @@ class GitHubReleaseChecker
 
         $headers = [
             'Accept: application/vnd.github.v3+json',
-            'User-Agent: ' . self::USER_AGENT,
+            'User-Agent: ' . self::USER_AGENT . $this->version,
         ];
 
         if ($this->githubToken !== '') {

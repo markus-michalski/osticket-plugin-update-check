@@ -374,8 +374,17 @@ class GitHubReleaseCheckerTest extends TestCase
 
         $this->assertSame([
             'Accept: application/vnd.github.v3+json',
-            'User-Agent: osTicket-Plugin-UpdateChecker/0.1',
+            'User-Agent: osTicket-Plugin-UpdateChecker/dev',
         ], $http->requests[0]['headers']);
+    }
+
+    #[Test]
+    public function sendsThePluginVersionAsUserAgent(): void
+    {
+        $http = $this->respond(200, self::RELEASE);
+        (new GitHubReleaseChecker($this->cache, 7200, '', $http, '1.2.3'))->getLatestRelease(self::URL);
+
+        $this->assertContains('User-Agent: osTicket-Plugin-UpdateChecker/1.2.3', $http->requests[0]['headers']);
     }
 
     #[Test]

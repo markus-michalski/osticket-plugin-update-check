@@ -37,8 +37,8 @@
             return;
         }
 
-        // Find all plugin row checkboxes
-        var checkboxes = document.querySelectorAll('input[name="ids[]"]');
+        // Other admin lists use ids[] too, so only look at the plugin list
+        var checkboxes = document.querySelectorAll('form[action="plugins.php"] input[name="ids[]"]');
         if (!checkboxes.length) {
             return;
         }
@@ -87,18 +87,11 @@
         });
     }
 
-    // Run on DOM ready
+    // Run on DOM ready. A PJAX response of the plugin list carries this script again.
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', injectBadges);
     } else {
         injectBadges();
-    }
-
-    // PJAX support (osTicket uses jQuery PJAX for navigation)
-    if (typeof jQuery !== 'undefined') {
-        jQuery(document).on('pjax:end', function () {
-            injectBadges();
-        });
     }
 
 })(window, document);

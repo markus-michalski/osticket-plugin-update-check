@@ -17,4 +17,4 @@ updates:
     ignore:
       # PHPUnit 12 requires PHP 8.3, but CI still tests PHP 8.2.
       - dependency-name: "phpunit/phpunit"
-        update-types: ["version-update:semver-major"]
+        versions: [">=12"]

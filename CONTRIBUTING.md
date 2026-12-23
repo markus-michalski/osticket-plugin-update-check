@@ -10,14 +10,14 @@ composer install
 
 ## Requirements
 
-- PHP 8.1+
+- PHP 8.2+
 - PHP cURL extension
 - osTicket 1.18.x (for integration testing)
 - Composer
 
 ## Code Style
 
-- **Language:** PHP 8.1+
+- **Language:** PHP 8.2+
 - **Standard:** PSR-12
 - **Static Analysis:** PHPStan (`./vendor/bin/phpstan`)
 - **Comments:** English

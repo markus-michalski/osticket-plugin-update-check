@@ -23,7 +23,7 @@ Priority Icons (1)           1.0.3                 Enabled     2025-01-08
 ## Requirements
 
 - osTicket 1.18.x
-- PHP 8.1+
+- PHP 8.2+
 - PHP cURL extension
 
 ## Installation

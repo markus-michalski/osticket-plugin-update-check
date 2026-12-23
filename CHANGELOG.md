@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Breaking:** PHP 8.2 or later is required. Update PHP before updating the plugin. On older PHP versions the plugin shows no update badges and logs a message when the plugin list is opened
 - `LICENSE` contains the full GPL-2.0 text
+- GitHub is checked by osTicket cron (external cron or staff auto-cron), no longer while the plugin list loads. Badges appear after the first cron run. An external cron running as a different user than the web server does not refresh them
+- A usable cache directory is required: without one no badges are shown
 
 ### Deprecated
 - Nothing yet

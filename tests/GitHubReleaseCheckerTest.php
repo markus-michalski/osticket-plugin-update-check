@@ -281,7 +281,7 @@ class GitHubReleaseCheckerTest extends TestCase
         $this->assertSame(self::RELEASE, $checker->getLatestRelease(self::URL));
 
         $this->assertSame([self::API_URL], array_column($http->requests, 'url'));
-        $this->assertCacheTtl(7200);
+        $this->assertCacheTtl(7 * 86400);
         $this->assertSame('', $this->log());
     }
 
@@ -296,8 +296,7 @@ class GitHubReleaseCheckerTest extends TestCase
         $this->assertNull($checker->getLatestRelease(self::URL));
 
         $this->assertCount(1, $http->requests);
-        $this->assertSame('none', $this->cache->get(self::CACHE_KEY));
-        $this->assertCacheTtl(3600);
+        $this->assertFailureCached();
         $this->assertStringEndsWith(
             "[UpdateCheck] GitHub API HTTP {$loggedStatus} for /repos/user/repo/releases/latest\n",
             $this->log()
@@ -327,8 +326,7 @@ class GitHubReleaseCheckerTest extends TestCase
         $this->assertNull($checker->getLatestRelease(self::URL));
 
         $this->assertCount(1, $http->requests);
-        $this->assertSame('none', $this->cache->get(self::CACHE_KEY));
-        $this->assertCacheTtl(3600);
+        $this->assertFailureCached();
         $this->assertSame('', $this->log());
     }
 
@@ -411,6 +409,75 @@ class GitHubReleaseCheckerTest extends TestCase
         yield 'non-string tag_name' => [['tag_name' => 2, 'html_url' => 'x']];
     }
 
+    #[Test]
+    public function readsTheCacheWithoutAnyRequest(): void
+    {
+        $http = $this->respond(200, self::RELEASE);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', $http);
+
+        $this->assertNull($checker->getCachedRelease(self::URL));
+        $this->assertNull($checker->getCachedRelease('https://gitlab.com/user/repo'));
+
+        // Also an entry that is due for a refresh, or one written by version 1.0.1
+        $this->cache->set(self::CACHE_KEY, self::RELEASE, 3600);
+        $this->assertSame(self::RELEASE, $checker->getCachedRelease(self::URL));
+        $this->assertSame([], $http->requests);
+    }
+
+    #[Test]
+    public function refetchesAReleaseAfterTheCacheDuration(): void
+    {
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.0.0', 7201), 3600);
+        $http = $this->respond(200, self::RELEASE);
+
+        $this->assertSame(self::RELEASE, (new GitHubReleaseChecker($this->cache, 7200, '', $http))
+            ->getLatestRelease(self::URL));
+        $this->assertCount(1, $http->requests);
+    }
+
+    #[Test]
+    public function keepsTheKnownReleaseWhenARefreshFails(): void
+    {
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 7201), 3600);
+        $http = new FakeHttpClient(['status' => 403, 'body' => '']);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', $http);
+
+        $this->assertSame('v1.5.0', $checker->getLatestRelease(self::URL)['tag_name'] ?? null);
+        $this->assertSame('v1.5.0', $checker->getLatestRelease(self::URL)['tag_name'] ?? null);
+        $this->assertSame('v1.5.0', $checker->getCachedRelease(self::URL)['tag_name'] ?? null);
+        $this->assertCount(1, $http->requests);
+    }
+
+    #[Test]
+    public function dropsAKnownReleaseThatCannotBeConfirmedForAWeek(): void
+    {
+        $this->cache->set(self::CACHE_KEY, $this->entry('v1.5.0', 7 * 86400 + 1), 3600);
+        $checker = new GitHubReleaseChecker($this->cache, 7200, '', new FakeHttpClient(null));
+
+        $this->assertNull($checker->getLatestRelease(self::URL));
+        $this->assertNull($checker->getCachedRelease(self::URL));
+    }
+
+    /** @return array<string, mixed> */
+    private function entry(string $tag, int $age): array
+    {
+        return [
+            'tag_name' => $tag,
+            'html_url' => '',
+            'fetched_at' => time() - $age,
+            'checked_at' => time() - $age,
+            'failed' => false,
+        ];
+    }
+
+    private function assertFailureCached(): void
+    {
+        $entry = $this->cache->get(self::CACHE_KEY);
+        $this->assertSame(['checked_at', 'failed'], array_keys($entry));
+        $this->assertTrue($entry['failed']);
+        $this->assertCacheTtl(3600);
+    }
+
     /** The unreachable proxy keeps the request local. */
     #[Test]
     public function usesCurlWithoutAnInjectedClient(): void
@@ -445,7 +512,7 @@ class GitHubReleaseCheckerTest extends TestCase
 
         $this->assertSame(0, $exitCode);
         $this->assertSame(['NULL'], $output);
-        $this->assertSame('none', $this->cache->get(self::CACHE_KEY));
+        $this->assertFailureCached();
         $this->assertSame('', $this->log());
     }
 

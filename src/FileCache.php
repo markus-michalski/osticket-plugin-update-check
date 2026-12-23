@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Mmd\UpdateCheck;
 
+use Closure;
+
 /**
  * Simple file-based cache for GitHub API responses.
  *
@@ -79,6 +81,41 @@ class FileCache
     }
 
     /**
+     * Whether entries can be read and written.
+     *
+     * @param bool $create Create a missing directory, owned by the current user
+     */
+    public function isUsable(bool $create): bool
+    {
+        if ($create && !is_dir($this->cacheDir)) {
+            @mkdir($this->cacheDir, 0700, true);
+        }
+
+        return $this->isPrivateDirectory();
+    }
+
+    /**
+     * Runs the task unless another process holds the lock. Does not wait.
+     *
+     * @param Closure(): void $task
+     */
+    public function withLock(Closure $task): void
+    {
+        $lock = $this->isPrivateDirectory() ? @fopen($this->cacheDir . '/refresh.lock', 'c') : false;
+        if ($lock === false) {
+            return;
+        }
+
+        try {
+            if (flock($lock, LOCK_EX | LOCK_NB)) {
+                $task();
+            }
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    /**
      * Remove all cache entries.
      */
     public function clear(): void
@@ -107,11 +144,7 @@ class FileCache
 
     private function ensureDirectory(): bool
     {
-        if (!is_dir($this->cacheDir)) {
-            @mkdir($this->cacheDir, 0700, true);
-        }
-
-        if ($this->isPrivateDirectory()) {
+        if ($this->isUsable(true)) {
             return true;
         }
 

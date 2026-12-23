@@ -137,4 +137,33 @@ class FileCacheTest extends TestCase
         $this->assertSame('untouched', file_get_contents($target));
         $this->assertSame('value', $this->cache->get('key'));
     }
+
+    public function testIsUsableCreatesTheDirectoryOnlyWhenAllowed(): void
+    {
+        $this->assertFalse($this->cache->isUsable(false));
+        $this->assertDirectoryDoesNotExist($this->cacheDir);
+
+        $this->assertTrue($this->cache->isUsable(true));
+        $this->assertTrue($this->cache->isUsable(false));
+    }
+
+    public function testWithLockRunsTheTaskOnceAtATime(): void
+    {
+        $this->cache->isUsable(true);
+        $runs = 0;
+
+        $this->cache->withLock(function () use (&$runs): void {
+            $runs++;
+            (new FileCache($this->cacheDir))->withLock(function () use (&$runs): void {
+                $runs++;
+            });
+        });
+        $this->assertSame(1, $runs);
+
+        // Released again afterwards
+        $this->cache->withLock(function () use (&$runs): void {
+            $runs++;
+        });
+        $this->assertSame(2, $runs);
+    }
 }

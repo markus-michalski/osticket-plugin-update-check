@@ -89,19 +89,70 @@ class UpdateCheckPluginBootstrapTest extends TestCase
         yield 'other page' => ['/scp/tickets.php', ''];
     }
 
+    private const CRON = '$data = []; Signal::send("cron", null, $data);';
+
     #[Test]
-    public function passesTheConfigurationToTheReleaseCheck(): void
+    public function refreshesTheReleasesOnCronWithTheConfiguration(): void
     {
-        // Replaces the default client, so that no request goes to GitHub
-        file_put_contents($this->dir . '/client.php', '<?php namespace Mmd\UpdateCheck;'
-            . ' class CurlHttpClient implements HttpClient {'
-            . ' public function get(string $url, array $headers): ?array {'
-            . ' file_put_contents(__DIR__ . "/headers.txt", implode("\n", $headers));'
-            . ' return ["status" => 200, "body" => json_encode(["tag_name" => "v2.0.0", "html_url" => ""])]; } }');
-        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
-            . ' require ' . var_export($this->dir . '/client.php', true) . ';'
+        mkdir($this->cacheDir(), 0700);
+        // osTicket drops the side loaded config after bootstrap(), before cron runs
+        $setup = $this->fakeClient()
             . ' Plugin::$config = new PluginConfig("plugin.1.instance.1",'
             . ' ["cache_ttl" => "3", "github_token" => " secret-token "]);';
+
+        [, $log] = $this->runBootstrap($setup, '/scp/autocron.php', [], 'Plugin::$config = null; ' . self::CRON);
+
+        $this->assertSame('', $log);
+        $this->assertStringEndsWith(
+            "\nAuthorization: Bearer secret-token",
+            (string) file_get_contents($this->dir . '/headers.txt')
+        );
+        $entry = json_decode((string) file_get_contents($this->cacheDir() . '/github_release_owner_repo.json'), true);
+        $this->assertSame('v2.0.0', $entry['data']['tag_name']);
+        $this->assertEqualsWithDelta(time(), $entry['data']['checked_at'], 30);
+    }
+
+    /** A CLI cron may run as another user, whose directory the web server could not use. */
+    #[Test]
+    public function cliCronNeverCreatesTheCacheDirectory(): void
+    {
+        [, $log] = $this->runBootstrap($this->fakeClient(), '/api/cron.php', [], self::CRON);
+
+        $this->assertSame('', $log);
+        $this->assertDirectoryDoesNotExist($this->cacheDir());
+        $this->assertFileDoesNotExist($this->dir . '/headers.txt');
+    }
+
+    /** Cron runs every few minutes, so a missing vendor/ must not be logged each time. */
+    #[Test]
+    public function cronStaysSilentWithoutAutoloader(): void
+    {
+        [$output, $log] = $this->runBootstrap('', '/api/cron.php', [], self::CRON . ' echo "done";');
+
+        $this->assertSame(['done'], $output);
+        $this->assertSame('', $log);
+    }
+
+    #[Test]
+    public function thePluginListSendsNoRequest(): void
+    {
+        [$output, $log] = $this->runBootstrap(
+            $this->fakeClient(),
+            '/scp/plugins.php',
+            [],
+            'echo ' . var_export(self::DOCUMENT, true) . ';'
+        );
+
+        $this->assertSame([self::DOCUMENT], $output);
+        $this->assertSame('', $log);
+        $this->assertFileDoesNotExist($this->dir . '/headers.txt');
+    }
+
+    #[Test]
+    public function thePluginListLogsAnUnusableCache(): void
+    {
+        file_put_contents($this->cacheDir(), 'not a directory');
+        $autoloader = 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';';
 
         [, $log] = $this->runBootstrap(
             $autoloader,
@@ -110,13 +161,7 @@ class UpdateCheckPluginBootstrapTest extends TestCase
             'echo ' . var_export(self::DOCUMENT, true) . ';'
         );
 
-        $this->assertSame('', $log);
-        $this->assertStringEndsWith(
-            "\nAuthorization: Bearer secret-token",
-            (string) file_get_contents($this->dir . '/headers.txt')
-        );
-        $entry = json_decode((string) file_get_contents($this->cacheDir() . '/github_release_owner_repo.json'), true);
-        $this->assertEqualsWithDelta(time() + 3 * 3600, $entry['expires_at'], 30);
+        $this->assertStringContainsString('[UpdateCheck] Cache directory is unusable, no update badges are shown', $log);
     }
 
     /** @param list<array<string, mixed>> $added */
@@ -253,6 +298,19 @@ class UpdateCheckPluginBootstrapTest extends TestCase
     private function bootstrapWithoutAutoloader(string $script): array
     {
         return $this->runBootstrap('', $script, [], 'echo "page rendered, buffers: ", ob_get_level() - $level;');
+    }
+
+    /** Replaces the default client, so that no request goes to GitHub. */
+    private function fakeClient(): string
+    {
+        file_put_contents($this->dir . '/client.php', '<?php namespace Mmd\UpdateCheck;'
+            . ' class CurlHttpClient implements HttpClient { public const TIMEOUT = 5;'
+            . ' public function get(string $url, array $headers): ?array {'
+            . ' file_put_contents(__DIR__ . "/headers.txt", implode("\n", $headers));'
+            . ' return ["status" => 200, "body" => json_encode(["tag_name" => "v2.0.0", "html_url" => ""])]; } }');
+
+        return 'require ' . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ';'
+            . ' require ' . var_export($this->dir . '/client.php', true) . ';';
     }
 
     /** Puts a newer release into the cache, so that no request goes to GitHub. */

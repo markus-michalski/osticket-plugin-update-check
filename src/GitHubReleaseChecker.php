@@ -7,12 +7,14 @@ namespace Mmd\UpdateCheck;
 /**
  * Checks GitHub Releases API for the latest version of a repository.
  *
- * Fetches releases via HttpClient and caches results via FileCache.
- * Handles rate limits and errors gracefully.
+ * Fetches releases via HttpClient and caches results via FileCache. A release is
+ * checked again after the cache duration, but stays readable for longer, so that
+ * the plugin list can be rendered from the cache alone.
  */
 class GitHubReleaseChecker
 {
     private const ERROR_CACHE_TTL = 3600; // 1 hour for errors
+    private const DISPLAY_TTL = 604800; // 1 week without a successful check
     private const USER_AGENT = 'osTicket-Plugin-UpdateChecker/0.1';
 
     private FileCache $cache;
@@ -34,7 +36,19 @@ class GitHubReleaseChecker
     }
 
     /**
-     * Get the latest release info for a GitHub URL.
+     * The release known from an earlier check. Never sends a request.
+     *
+     * @return array{tag_name: string, html_url: string}|null
+     */
+    public function getCachedRelease(string $githubUrl): ?array
+    {
+        $parsed = $this->parseGitHubUrl($githubUrl);
+
+        return $parsed === null ? null : $this->releaseFrom($this->cache->get($this->cacheKey($parsed)));
+    }
+
+    /**
+     * Like getCachedRelease(), but asks GitHub first when a check is due.
      *
      * @return array{tag_name: string, html_url: string}|null
      */
@@ -46,38 +60,96 @@ class GitHubReleaseChecker
         }
 
         [$owner, $repo] = $parsed;
-        $cacheKey = "github_release_{$owner}_{$repo}";
-
-        // Check cache
+        $cacheKey = $this->cacheKey($parsed);
         $cached = $this->cache->get($cacheKey);
-        if ($cached === 'none') {
+
+        if ($this->isFresh($cached)) {
+            return $this->releaseFrom($cached);
+        }
+
+        $response = $this->fetchFromGitHub("https://api.github.com/repos/{$owner}/{$repo}/releases/latest");
+        if ($response !== null && !is_string($response['html_url'] ?? null)) {
+            $response['html_url'] = '';
+        }
+        $release = $this->releaseFrom($response);
+
+        if ($release === null || $release['tag_name'] === '') {
+            return $this->rememberFailure($cacheKey, $cached);
+        }
+
+        $this->cache->set(
+            $cacheKey,
+            $release + ['fetched_at' => time(), 'checked_at' => time(), 'failed' => false],
+            max(self::DISPLAY_TTL, $this->successTtl)
+        );
+
+        return $release;
+    }
+
+    /** @param array{0: string, 1: string} $parsed */
+    private function cacheKey(array $parsed): string
+    {
+        return "github_release_{$parsed[0]}_{$parsed[1]}";
+    }
+
+    /** @return array{tag_name: string, html_url: string}|null */
+    private function releaseFrom(mixed $entry): ?array
+    {
+        if (!is_array($entry) || !is_string($entry['tag_name'] ?? null)) {
             return null;
         }
-        if (is_array($cached) && is_string($cached['tag_name'] ?? null) && is_string($cached['html_url'] ?? null)) {
-            return ['tag_name' => $cached['tag_name'], 'html_url' => $cached['html_url']];
-        }
 
-        // Fetch from GitHub API
-        $apiUrl = "https://api.github.com/repos/{$owner}/{$repo}/releases/latest";
-        $response = $this->fetchFromGitHub($apiUrl);
-
-        if ($response === null) {
-            $this->cache->set($cacheKey, 'none', self::ERROR_CACHE_TTL);
+        $url = $entry['html_url'] ?? null;
+        // A response may lack a usable URL, the cache always holds one
+        if (!is_string($url)) {
             return null;
         }
 
-        $result = [
-            'tag_name' => is_string($response['tag_name'] ?? null) ? $response['tag_name'] : '',
-            'html_url' => is_string($response['html_url'] ?? null) ? $response['html_url'] : '',
-        ];
+        return ['tag_name' => $entry['tag_name'], 'html_url' => $url];
+    }
 
-        if (empty($result['tag_name'])) {
-            $this->cache->set($cacheKey, 'none', self::ERROR_CACHE_TTL);
-            return null;
+    private function isFresh(mixed $entry): bool
+    {
+        if (!is_array($entry) || !is_int($entry['checked_at'] ?? null)) {
+            return false;
         }
 
-        $this->cache->set($cacheKey, $result, $this->successTtl);
-        return $result;
+        $failed = ($entry['failed'] ?? false) === true;
+        if (!$failed && $this->releaseFrom($entry) === null) {
+            return false;
+        }
+
+        return time() - $entry['checked_at'] < ($failed ? self::ERROR_CACHE_TTL : $this->successTtl);
+    }
+
+    /**
+     * Keeps a release that was confirmed recently, so that a rate limit or an
+     * outage does not remove the badge.
+     *
+     * @return array{tag_name: string, html_url: string}|null
+     */
+    private function rememberFailure(string $cacheKey, mixed $previous): ?array
+    {
+        $state = ['checked_at' => time(), 'failed' => true];
+        $release = $this->releaseFrom($previous);
+
+        if ($release !== null) {
+            // Entries of version 1.0.1 have no fetch time
+            $fetchedAt = is_array($previous) && is_int($previous['fetched_at'] ?? null)
+                ? $previous['fetched_at']
+                : time();
+            $remaining = $fetchedAt + max(self::DISPLAY_TTL, $this->successTtl) - time();
+
+            if ($remaining > 0) {
+                $this->cache->set($cacheKey, $release + ['fetched_at' => $fetchedAt] + $state, $remaining);
+
+                return $release;
+            }
+        }
+
+        $this->cache->set($cacheKey, $state, self::ERROR_CACHE_TTL);
+
+        return null;
     }
 
     /**

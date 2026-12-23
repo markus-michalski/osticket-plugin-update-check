@@ -172,6 +172,55 @@ class PluginUpdateCollectorTest extends TestCase
         );
     }
 
+    #[Test]
+    public function refreshChecksEveryGitHubPlugin(): void
+    {
+        $this->install(1, 'first', '1.0.0', ['url' => self::URL]);
+        $this->install(2, 'broken', '1.0.0', new \ParseError('syntax error'));
+        $this->install(3, 'elsewhere', '1.0.0', ['url' => 'https://example.org/a/b']);
+        $this->install(4, 'last', '1.0.0', ['url' => 'https://github.com/owner/other']);
+
+        $this->assertSame([self::URL, 'https://github.com/owner/other'], $this->refresh(20.0, 0.0));
+        // Logged when the plugin list renders, not on every cron run
+        $this->assertSame('', $this->log());
+    }
+
+    #[Test]
+    public function refreshStartsNoRequestThatCouldOverrunTheDeadline(): void
+    {
+        $this->install(1, 'first', '1.0.0', ['url' => self::URL]);
+        $this->install(2, 'second', '1.0.0', ['url' => 'https://github.com/owner/second']);
+        $this->install(3, 'third', '1.0.0', ['url' => 'https://github.com/owner/third']);
+
+        // Every check takes 8 seconds: at 16 a request of up to 5 no longer fits into 20
+        $this->assertSame([self::URL, 'https://github.com/owner/second'], $this->refresh(20.0, 8.0));
+    }
+
+    /** @return list<string> URLs that were checked */
+    private function refresh(float $deadline, float $secondsPerRequest): array
+    {
+        $now = 0.0;
+        $checked = [];
+
+        $real = new GitHubReleaseChecker(new FileCache(sys_get_temp_dir()));
+        $checker = $this->createMock(GitHubReleaseChecker::class);
+        $checker->method('isGitHubUrl')->willReturnCallback($real->isGitHubUrl(...));
+        $checker->method('getLatestRelease')->willReturnCallback(
+            function (string $url) use (&$now, &$checked, $secondsPerRequest): ?array {
+                $checked[] = $url;
+                $now += $secondsPerRequest;
+
+                return null;
+            }
+        );
+
+        (new PluginUpdateCollector($checker, function () use (&$now): float {
+            return $now;
+        }))->refresh($deadline);
+
+        return $checked;
+    }
+
     private function install(int $id, string $name, mixed $version, mixed $info): void
     {
         $path = 'plugins/' . $name;
@@ -190,7 +239,9 @@ class PluginUpdateCollectorTest extends TestCase
         $checker = $this->createMock(GitHubReleaseChecker::class);
         $checker->method('isGitHubUrl')->willReturnCallback($real->isGitHubUrl(...));
         $checker->method('hasUpdate')->willReturnCallback($real->hasUpdate(...));
-        $checker->method('getLatestRelease')->willReturn($release);
+        $checker->method('getCachedRelease')->willReturn($release);
+        // The plugin list must never wait for GitHub
+        $checker->expects($this->never())->method('getLatestRelease');
 
         return (new PluginUpdateCollector($checker))->collectUpdates();
     }

@@ -37,7 +37,7 @@ Priority Icons (1)           1.0.3                 Enabled     2025-01-08
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| Cache Duration | 6 hours | How long to cache GitHub API responses |
+| Cache Duration | 6 hours | How often osTicket cron checks GitHub for new releases |
 | GitHub Token | (empty) | Optional Personal Access Token for higher rate limits |
 
 ## Plugin Prerequisites

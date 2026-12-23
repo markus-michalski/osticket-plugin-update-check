@@ -2,8 +2,8 @@
 /**
  * Plugin Update Checker - Main Class
  *
- * Checks GitHub for available updates of installed plugins and shows
- * update badges in the plugin list using output buffer injection.
+ * Checks GitHub for available updates of installed plugins on osTicket cron and
+ * shows update badges in the plugin list using output buffer injection.
  *
  * @package    osTicket\Plugins\UpdateCheck
  * @author     Markus Michalski
@@ -38,6 +38,9 @@ class UpdateCheckPlugin extends Plugin
 {
     /** @var string */
     public $config_class = 'UpdateCheckConfig';
+
+    /** Seconds one cron run may spend on GitHub requests */
+    private const REFRESH_BUDGET = 20;
 
     private static bool $bootstrapped = false;
 
@@ -84,10 +87,74 @@ class UpdateCheckPlugin extends Plugin
         self::$bootstrapped = true;
 
         try {
+            $this->registerRefresh();
             $this->registerInjection();
         } catch (\Throwable $e) {
             error_log('[UpdateCheck] Bootstrap failed: ' . $e->getMessage());
         }
+    }
+
+    /** External cron and the staff auto-cron both send the "cron" signal. */
+    private function registerRefresh(): void
+    {
+        if (!class_exists('Signal', false)) {
+            return;
+        }
+
+        // Taken now: osTicket drops the side loaded instance config after bootstrap
+        try {
+            $config = $this->getConfig();
+        } catch (\Throwable) {
+            $config = null; // Logged when the plugin list is opened
+        }
+
+        Signal::connect('cron', function () use ($config): void {
+            $this->refreshReleases($config);
+        });
+    }
+
+    /** Never throws, and stays silent when it cannot run: cron calls it every few minutes. */
+    private function refreshReleases(?\PluginConfig $config): void
+    {
+        try {
+            if (PHP_VERSION_ID < 80200 || !class_exists(PluginUpdateCollector::class)) {
+                return;
+            }
+
+            // A CLI cron may run as another user, so only a web request creates the directory
+            $cache = $this->createCache();
+            if (!$cache->isUsable(PHP_SAPI !== 'cli')) {
+                return;
+            }
+
+            $cache->withLock(function () use ($cache, $config): void {
+                $this->createCollector($cache, $config)->refresh(microtime(true) + self::REFRESH_BUDGET);
+            });
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Refreshing the release data failed: ' . $e->getMessage());
+        }
+    }
+
+    private function createCache(): FileCache
+    {
+        return new FileCache(sys_get_temp_dir() . '/osticket-update-check-' . substr(hash('sha256', __DIR__), 0, 16));
+    }
+
+    private function createCollector(FileCache $cache, ?\PluginConfig $config): PluginUpdateCollector
+    {
+        $cacheTtl = 6;
+        $githubToken = '';
+
+        try {
+            if ($config) {
+                $cacheTtl = max(1, (int) ($config->get('cache_ttl') ?: 6));
+                $githubToken = trim((string) ($config->get('github_token') ?: ''));
+            }
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+        }
+
+        return new PluginUpdateCollector(new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken));
     }
 
     private function registerInjection(): void
@@ -110,38 +177,36 @@ class UpdateCheckPlugin extends Plugin
             return;
         }
 
-        // Read config
-        $cacheTtl = 6;
-        $githubToken = '';
-
-        try {
-            // osTicket has side loaded the instance config at this point
-            $config = $this->getConfig();
-            if ($config) {
-                $cacheTtl = max(1, (int) ($config->get('cache_ttl') ?: 6));
-                $githubToken = trim((string) ($config->get('github_token') ?: ''));
-            }
-        } catch (\Throwable $e) {
-            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
-        }
-
-        // Build services
-        $cache = new FileCache(
-            sys_get_temp_dir() . '/osticket-update-check-' . substr(hash('sha256', __DIR__), 0, 16)
-        );
-        $checker = new GitHubReleaseChecker($cache, $cacheTtl * 3600, $githubToken);
-        $collector = new PluginUpdateCollector($checker);
-
         $injection = new PluginListInjection(
             new AssetInjector(__DIR__),
             fn (): bool => $this->isAdminRequest(),
-            fn (): array => $collector->collectUpdates(),
+            fn (): array => $this->collectCachedUpdates(),
             $request->isPjax()
         );
 
         // Keep these last: an error after ob_start() would leave the buffer behind
         ob_start([$injection, 'filter']);
         register_shutdown_function([$injection, 'collect']);
+    }
+
+    /** @return array<int, array{current: string, latest: string, url: string}> */
+    private function collectCachedUpdates(): array
+    {
+        $cache = $this->createCache();
+        // Creating it here lets a CLI cron of the same user fill it
+        if (!$cache->isUsable(true)) {
+            error_log('[UpdateCheck] Cache directory is unusable, no update badges are shown');
+            return [];
+        }
+
+        try {
+            $config = $this->getConfig();
+        } catch (\Throwable $e) {
+            error_log('[UpdateCheck] Reading the configuration failed, using defaults: ' . $e->getMessage());
+            $config = null;
+        }
+
+        return $this->createCollector($cache, $config)->collectUpdates();
     }
 
     private function isAdminRequest(): bool

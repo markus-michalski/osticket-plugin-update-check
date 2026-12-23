@@ -143,6 +143,26 @@ if (!class_exists('FormField', false)) {
     }
 }
 
+if (!class_exists('Signal', false)) {
+    class Signal
+    {
+        /** @var array<string, list<callable>> */
+        public static array $subscribers = [];
+
+        public static function connect(string $signal, callable $callable, mixed $object = null, mixed $check = null): void
+        {
+            self::$subscribers[$signal][] = $callable;
+        }
+
+        public static function send(string $signal, mixed $object, mixed &$data = null): void
+        {
+            foreach (self::$subscribers[$signal] ?? [] as $callable) {
+                call_user_func_array($callable, [$object, &$data]);
+            }
+        }
+    }
+}
+
 if (!function_exists('__')) {
     function __(string $msgid): string
     {

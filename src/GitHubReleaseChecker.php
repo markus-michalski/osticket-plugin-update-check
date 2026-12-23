@@ -89,22 +89,24 @@ class GitHubReleaseChecker
     }
 
     /**
-     * Parse a GitHub URL into [owner, repo].
+     * Parse a GitHub repository URL into [owner, repo].
+     *
+     * Only a plain repository URL is accepted: no subpath, query string or fragment.
+     * Both parts end up in the API URL and the cache key, so the characters are restricted.
      *
      * @return array{0: string, 1: string}|null
      */
     public function parseGitHubUrl(string $url): ?array
     {
-        // Match github.com/owner/repo with optional .git suffix
-        if (!preg_match('#(?:https?://)?github\.com/([^/]+)/([^/.]+?)(?:\.git)?/?$#i', $url, $matches)) {
+        $pattern = '#^(?:https?://)?(?:www\.)?github\.com/([a-z0-9-]+)/([a-z0-9._-]+)/?$#iD';
+        if (!preg_match($pattern, trim($url), $matches)) {
             return null;
         }
 
         $owner = $matches[1];
-        $repo = $matches[2];
+        $repo = (string) preg_replace('/\.git$/i', '', $matches[2]);
 
-        // Filter out invalid patterns
-        if (empty($owner) || empty($repo) || $owner === '.' || $repo === '.') {
+        if (in_array($repo, ['', '.', '..'], true)) {
             return null;
         }
 
@@ -116,14 +118,37 @@ class GitHubReleaseChecker
      */
     public function hasUpdate(string $currentVersion, string $latestVersion): bool
     {
-        $current = ltrim($currentVersion, 'v');
-        $latest = ltrim($latestVersion, 'v');
+        $current = ltrim($currentVersion, 'vV');
+        $latest = ltrim($latestVersion, 'vV');
 
         if ($current === '' || $latest === '') {
             return false;
         }
 
-        return version_compare($latest, $current, '>');
+        $segments = max($this->countSegments($current), $this->countSegments($latest));
+
+        return version_compare(
+            $this->padVersion($latest, $segments),
+            $this->padVersion($current, $segments),
+            '>'
+        );
+    }
+
+    /** Number of dot-separated numbers at the start of a version. */
+    private function countSegments(string $version): int
+    {
+        return preg_match('/^\d+(?:\.\d+)*/', $version, $matches) ? substr_count($matches[0], '.') + 1 : 0;
+    }
+
+    /** Append ".0" to the numbers, ahead of any pre-release suffix: 1.0-beta becomes 1.0.0-beta. */
+    private function padVersion(string $version, int $segments): string
+    {
+        $count = $this->countSegments($version);
+        if ($count === 0) {
+            return $version;
+        }
+
+        return (string) preg_replace('/^\d+(?:\.\d+)*/', '$0' . str_repeat('.0', $segments - $count), $version);
     }
 
     /**

@@ -99,8 +99,9 @@ class FileCache
 
     private function getFilePath(string $key): string
     {
-        // Sanitize key to safe filename
-        $safe = preg_replace('/[^a-zA-Z0-9_-]/', '_', $key);
+        // Sanitize key to safe filename. Dots stay, so that repositories "a.b" and "a_b"
+        // do not share an entry. The ".json" suffix keeps "." and ".." harmless.
+        $safe = preg_replace('/[^a-zA-Z0-9_.-]/', '_', $key);
         return $this->cacheDir . '/' . $safe . '.json';
     }
 

@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update badges no longer appear on other admin lists, such as help topics
 - A failing update check is logged and no longer breaks the plugin list
 - Invalid metadata in one plugin no longer hides the update badges of all other plugins
+- Plugins in repositories with a dot in their name are checked
+- Only plain `github.com` repository URLs are accepted; look-alike hosts and URLs with a query string or fragment are skipped
+- `1.0` and `1.0.0` count as the same version
 
 ### Security
 - CI actions are pinned to commit SHAs, and Dependabot checks for updates

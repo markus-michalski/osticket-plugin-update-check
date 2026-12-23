@@ -161,6 +161,17 @@ class PluginUpdateCollectorTest extends TestCase
         $this->assertSame('', $this->log());
     }
 
+    #[Test]
+    public function reportsTheLatestVersionWithoutUpperCasePrefix(): void
+    {
+        $this->install(1, 'good', '1.0.0', ['url' => self::URL]);
+
+        $this->assertSame(
+            [1 => $this->update('1.0.0')],
+            $this->collect(['tag_name' => 'V2.0.0', 'html_url' => self::RELEASE_URL])
+        );
+    }
+
     private function install(int $id, string $name, mixed $version, mixed $info): void
     {
         $path = 'plugins/' . $name;

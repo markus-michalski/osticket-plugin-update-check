@@ -90,7 +90,7 @@ class PluginUpdateCollector
 
         return [
             'current' => $currentVersion,
-            'latest' => ltrim($latestTag, 'v'),
+            'latest' => ltrim($latestTag, 'vV'),
             'url' => $release['html_url'],
         ];
     }
